@@ -119,6 +119,14 @@ public:
 		bridge.SetAlertHandler([this](const std::string& title, const std::string& text) { guard.PostAlert(title, text); });
 		bridge.SetClaimHandler([this](bool reset, const std::string& owner, const std::string& city, const std::string& path) { guard.PostClaim(reset, owner, city, path); });
 		bridge.SetTakeoverHandler([this](const std::string& path, const std::string& mayor) { guard.PostTakeover(path, mayor); });
+		bridge.SetNeighborConnectionsHandler([this](const std::string& path, int32_t x, int32_t z, const std::string& text)
+		{
+			guard.PostNeighborConnections(path, x, z);
+			if (!text.empty())
+			{
+				chat.Post(text, false);
+			}
+		});
 
 		// Without the launcher, saves don't reach the server, so say so in the panel's status, in chat and in an alert. The launcher
 		// sends its status again if it connects again.

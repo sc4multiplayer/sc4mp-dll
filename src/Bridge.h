@@ -62,6 +62,11 @@ public:
 	using TakeoverHandler = std::function<void(const std::string& path, const std::string& mayor)>;
 	void SetTakeoverHandler(TakeoverHandler handler);
 
+	// The launcher replaced the savegame of the open city's neighbour at tile `x`, `z`, which has new connections to it.
+	// `text` is a line for the chat panel, eg. "Alpha (Ann) connected a road to your city."
+	using NeighborConnectionsHandler = std::function<void(const std::string& path, int32_t x, int32_t z, const std::string& text)>;
+	void SetNeighborConnectionsHandler(NeighborConnectionsHandler handler);
+
 	// Called on the bridge thread when the launcher can't be reached after it was connected (eg. it was closed), once until it
 	// connects again. Set it before Start().
 	using LostHandler = std::function<void()>;
@@ -94,6 +99,7 @@ private:
 	GuardHandler guardHandler;
 	ClaimHandler claimHandler;
 	TakeoverHandler takeoverHandler;
+	NeighborConnectionsHandler neighborConnectionsHandler;
 	AlertHandler alertHandler;
 	LostHandler lostHandler;
 

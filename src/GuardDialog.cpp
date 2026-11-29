@@ -11,6 +11,10 @@
 #include "cIGZWinMgr.h"
 #include "cISC4App.h"
 #include "cISC4City.h"
+#include "cISC4Region.h"
+#include "cISC4RegionalCity.h"
+#include "cIGZMessageServer2.h"
+#include "cRZMessage2Standard.h"
 #include "cRZAutoRefCount.h"
 #include "cRZBaseString.h"
 #include "cRZCOMDllDirector.h"
@@ -20,6 +24,10 @@
 #include <cctype>
 #include <iterator>
 #include <vector>
+
+// Sent by Reconcile Edges when it's done (per a decompilation of the Mac build). With the third value set, the open city's regional city builds
+// its end of every connection its neighbours have to it.
+static constexpr uint32_t kSC4MessageRegionalCityChanged = 0xCA63D517;
 
 // A random ID, which must not be used by any other plugin
 static constexpr uint32_t kGuardDialogServiceID = 0x7B3E9AC0;
@@ -206,6 +214,18 @@ void GuardDialog::PostTakeover(const std::string& path, const std::string& mayor
 	takeoverMayor = mayor;
 }
 
+void GuardDialog::PostNeighborConnections(const std::string& path, int32_t x, int32_t z)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+
+	if (path != neighborConnectionsPath)
+	{
+		neighborConnectionTiles.clear();
+	}
+	neighborConnectionsPath = path;
+	neighborConnectionTiles.emplace_back(x, z);
+}
+
 void GuardDialog::CityOpened(const std::string& path)
 {
 	warnedPath.clear();
@@ -330,16 +350,25 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	std::optional<Warning> warning;
 	std::string newTakeoverPath;
 	std::string newTakeoverMayor;
+	std::string newNeighborConnectionsPath;
+	std::vector<std::pair<int32_t, int32_t>> newNeighborConnectionTiles;
 	{
 		std::lock_guard<std::mutex> lock(inboxMutex);
 		warning.swap(pendingWarning);
 		newTakeoverPath.swap(takeoverPath);
 		newTakeoverMayor.swap(takeoverMayor);
+		newNeighborConnectionsPath.swap(neighborConnectionsPath);
+		newNeighborConnectionTiles.swap(neighborConnectionTiles);
 	}
 
 	if (!newTakeoverPath.empty())
 	{
 		TakeOver(newTakeoverPath, newTakeoverMayor);
+	}
+
+	if (!newNeighborConnectionTiles.empty())
+	{
+		BuildNeighborConnections(newNeighborConnectionsPath, newNeighborConnectionTiles);
 	}
 
 	// The game's own prompt just after the city opens comes first, since it's modal and in front: the warning waits for
@@ -840,6 +869,59 @@ void GuardDialog::TakeOver(const std::string& path, const std::string& mayor)
 	renamedPath = path;
 
 	Log::Line("Set the mayor name to " + mayor + " for this takeover");
+}
+
+// SC4 builds a city's end of its neighbours' connections when it loads the city. When the launcher replaced a neighbour's
+// savegame while the city is open, the neighbour is reloaded from it, then the game is sent the message Reconcile Edges sends
+// when it's done (city-changed, third value set), which builds the open city's end of every connection its neighbours have to
+// it, the same way as on load. The terrain changes are Reconcile Edges' own and come before that message, so they aren't made.
+void GuardDialog::BuildNeighborConnections(const std::string& path, const std::vector<std::pair<int32_t, int32_t>>& tiles)
+{
+	if (!IsOpenCity(path))
+	{
+		Log::Line("Ignored new neighbour connections for a city that isn't open anymore: " + path);
+		return;
+	}
+
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp->GetCity();
+	cISC4Region* pRegion = pApp->GetRegion();
+	if (!pCity->GetEstablished() || !pRegion)
+	{
+		return;	// SC4 builds all of them when the city is established
+	}
+
+	// The pinned gzcom-dll declares these with cISC4RegionalCity*, where the game uses a pointer to its own reference-counted
+	// holder of the regional city. The pointer GetCity returns is only passed back to ReloadCity, never used, so either works.
+	for (const std::pair<int32_t, int32_t>& tile : tiles)
+	{
+		cISC4RegionalCity* pNeighbor = pRegion->GetCity(static_cast<uint32_t>(tile.first), static_cast<uint32_t>(tile.second));
+		if (!pNeighbor)
+		{
+			Log::Line("Unable to find the neighbour at " + std::to_string(tile.first) + ", " + std::to_string(tile.second));
+			continue;
+		}
+		if (!pRegion->ReloadCity(pNeighbor))
+		{
+			Log::Line("Unable to reload the neighbour at " + std::to_string(tile.first) + ", " + std::to_string(tile.second));
+		}
+	}
+
+	cIGZMessageServer2Ptr pMsgServ;
+	if (!pMsgServ)
+	{
+		return;
+	}
+
+	cRZMessage2Standard message;
+	message.SetType(kSC4MessageRegionalCityChanged);
+	message.SetData1(0);
+	message.SetData2(1);
+	message.SetData3(1);
+	message.AddRef();	// it's on the stack, so it must never be released to zero
+	pMsgServ->MessageSend(static_cast<cIGZMessage2Standard*>(&message));	// the game reads it as a cIGZMessage2Standard
+
+	Log::Line("Built the open city's end of its neighbours' connections");
 }
 
 // Whether the city saved at `path` is the one open in game

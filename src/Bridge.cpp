@@ -118,6 +118,11 @@ void Bridge::SetTakeoverHandler(TakeoverHandler handler)
 	takeoverHandler = std::move(handler);
 }
 
+void Bridge::SetNeighborConnectionsHandler(NeighborConnectionsHandler handler)
+{
+	neighborConnectionsHandler = std::move(handler);
+}
+
 void Bridge::SetLostHandler(LostHandler handler)
 {
 	lostHandler = std::move(handler);
@@ -426,6 +431,16 @@ void Bridge::HandleLine(const std::string& line)
 		if (takeoverHandler)
 		{
 			takeoverHandler(message["path"], message["mayor"]);
+		}
+	}
+	else if (type == "neighbor_connections")
+	{
+		// A neighbour's savegame was replaced with new connections to the open city
+		Log::Line("Launcher (neighbor_connections): " + message["x"] + ", " + message["z"]);
+
+		if (neighborConnectionsHandler)
+		{
+			neighborConnectionsHandler(message["path"], std::atoi(message["x"].c_str()), std::atoi(message["z"].c_str()), message["text"]);
 		}
 	}
 	else

@@ -6,6 +6,7 @@
 #include <functional>
 #include <deque>
 #include <mutex>
+#include <utility>
 #include <vector>
 #include <optional>
 #include <string>
@@ -40,6 +41,11 @@ public:
 	// launcher says the player is taking it over. It isn't saved here: the game writes it with the player's next save.
 	// Safe to call from any thread.
 	void PostTakeover(const std::string& path, const std::string& mayor);
+
+	// Builds the open city's end of the connections its neighbour at tile `x`, `z` has to it, on the next frame, if the city
+	// saved at `path` is still the open one, when the launcher says that neighbour's savegame changed with new connections to
+	// it. Safe to call from any thread.
+	void PostNeighborConnections(const std::string& path, int32_t x, int32_t z);
 
 	// Shows the warning right away if the city saved at `path`, which just opened, is in the launcher's list, so it
 	// comes before the game's own prompts (eg. to reconcile the edges). Called on the game thread.
@@ -78,6 +84,7 @@ private:
 
 	void Show(const Warning& warning);
 	void TakeOver(const std::string& path, const std::string& mayor);
+	void BuildNeighborConnections(const std::string& path, const std::vector<std::pair<int32_t, int32_t>>& tiles);
 	void Close();
 	bool Click(uint32_t buttonID);
 	void StartDragging(int32_t x, int32_t y);
@@ -108,6 +115,8 @@ private:
 	std::vector<Warning> claims;	// the launcher's list of cities that belong to other mayors
 	std::string takeoverPath;	// the city the launcher said the player is taking over, until the next frame
 	std::string takeoverMayor;
+	std::string neighborConnectionsPath;	// the open city, and the neighbours whose savegames have new connections to it, until the next frame
+	std::vector<std::pair<int32_t, int32_t>> neighborConnectionTiles;
 
 	std::string renamedPath;	// the open city's savegame, if its mayor name was set, so it's set once per open
 
