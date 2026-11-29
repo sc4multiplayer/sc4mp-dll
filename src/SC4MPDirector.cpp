@@ -323,7 +323,7 @@ private:
 		pCheatMgr->AddNotification2(this, 0);
 		pCheatMgr->RegisterCheatCode(kCheatSay, cRZBaseString("say"));
 		pCheatMgr->RegisterCheatCode(kCheatSC4MP, cRZBaseString("sc4mp"));
-		pCheatMgr->RegisterCheatCode(kCheatReconcile, cRZBaseString("sc4mpreconcile"));
+		pCheatMgr->RegisterCheatCode(kCheatReconcile, cRZBaseString("mpreconcile"));
 
 		Log::Line("Registered the cheat codes \"say\" and \"sc4mp\"");
 	}
