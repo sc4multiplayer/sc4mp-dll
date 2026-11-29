@@ -8,6 +8,7 @@
 #include "version.h"
 
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <map>
@@ -144,6 +145,11 @@ void Bridge::SetNeighborConnectionsHandler(NeighborConnectionsHandler handler)
 void Bridge::SetNeighborDealsHandler(NeighborDealsHandler handler)
 {
 	neighborDealsHandler = std::move(handler);
+}
+
+void Bridge::SetNeighborConnectionsRemovedHandler(NeighborConnectionsRemovedHandler handler)
+{
+	neighborConnectionsRemovedHandler = std::move(handler);
 }
 
 void Bridge::SetNeighborSavedHandler(NeighborSavedHandler handler)
@@ -477,6 +483,34 @@ void Bridge::HandleLine(const std::string& line)
 			advice.cellZ = std::atoi(message["cell_z"].c_str());
 			advice.loaded = message["loaded"] == "true";
 			neighborConnectionsHandler(message["path"], std::atoi(message["x"].c_str()), std::atoi(message["z"].c_str()), message["title"], message["text"], advice);
+		}
+	}
+	else if (type == "neighbor_connections_removed")
+	{
+		// A neighbour's savegame was replaced without some of its connections to the open city
+		Log::Line("Launcher (neighbor_connections_removed): " + message["x"] + ", " + message["z"] + ": " + message["connections"]);
+
+		if (neighborConnectionsRemovedHandler)
+		{
+			// "type,x,z;type,x,z"
+			std::vector<Connection> connections;
+			const std::string& text = message["connections"];
+			size_t start = 0;
+			while (start < text.size())
+			{
+				size_t end = text.find(';', start);
+				if (end == std::string::npos)
+				{
+					end = text.size();
+				}
+				Connection connection;
+				if (std::sscanf(text.substr(start, end - start).c_str(), "%u,%d,%d", &connection.type, &connection.x, &connection.z) == 3)
+				{
+					connections.push_back(connection);
+				}
+				start = end + 1;
+			}
+			neighborConnectionsRemovedHandler(message["path"], std::atoi(message["x"].c_str()), std::atoi(message["z"].c_str()), message["text"], connections);
 		}
 	}
 	else if (type == "neighbor_saved")

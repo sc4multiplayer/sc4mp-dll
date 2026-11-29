@@ -100,6 +100,17 @@ public:
 	using NeighborDealsHandler = std::function<void(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const NeighborDeals& deals)>;
 	void SetNeighborDealsHandler(NeighborDealsHandler handler);
 
+	// The open city's neighbour at tile `x`, `z` removed its end of connections to it: the open city's own end of them, as
+	// (type, x, z) like its region view has them (the cell just outside its edge). `text` is a line for the chat panel.
+	struct Connection
+	{
+		uint32_t type = 0;
+		int32_t x = 0;
+		int32_t z = 0;
+	};
+	using NeighborConnectionsRemovedHandler = std::function<void(const std::string& path, int32_t x, int32_t z, const std::string& text, const std::vector<Connection>& connections)>;
+	void SetNeighborConnectionsRemovedHandler(NeighborConnectionsRemovedHandler handler);
+
 	// The launcher replaced the savegame of a city at tile `x`, `z` in the open city's region (`path` is the open city's savegame)
 	using NeighborSavedHandler = std::function<void(const std::string& path, int32_t x, int32_t z)>;
 	void SetNeighborSavedHandler(NeighborSavedHandler handler);
@@ -139,6 +150,7 @@ private:
 	NeighborConnectionsHandler neighborConnectionsHandler;
 	NeighborDealsHandler neighborDealsHandler;
 	NeighborSavedHandler neighborSavedHandler;
+	NeighborConnectionsRemovedHandler neighborConnectionsRemovedHandler;
 	AlertHandler alertHandler;
 	LostHandler lostHandler;
 

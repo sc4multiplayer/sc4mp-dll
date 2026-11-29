@@ -296,6 +296,18 @@ void GuardDialog::PostNeighborSaved(const std::string& path, int32_t x, int32_t 
 	}
 }
 
+void GuardDialog::PostNeighborConnectionsRemoved(const std::string& path, int32_t x, int32_t z, const std::vector<Bridge::Connection>& connections)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+
+	if (path != removedConnectionsPath)
+	{
+		removedConnections.clear();
+	}
+	removedConnectionsPath = path;
+	removedConnections.insert(removedConnections.end(), connections.begin(), connections.end());
+}
+
 void GuardDialog::PostNeighborDeals(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborDeals& deals)
 {
 	std::lock_guard<std::mutex> lock(inboxMutex);
@@ -442,6 +454,8 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	std::vector<PendingDeals> newNeighborDeals;
 	std::string newSavedNeighborsPath;
 	std::vector<std::pair<int32_t, int32_t>> newSavedNeighborTiles;
+	std::string newRemovedConnectionsPath;
+	std::vector<Bridge::Connection> newRemovedConnections;
 	{
 		std::lock_guard<std::mutex> lock(inboxMutex);
 		warning.swap(pendingWarning);
@@ -455,6 +469,8 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 		newNeighborDeals.swap(neighborDeals);
 		newSavedNeighborsPath.swap(savedNeighborsPath);
 		newSavedNeighborTiles.swap(savedNeighborTiles);
+		newRemovedConnectionsPath.swap(removedConnectionsPath);
+		newRemovedConnections.swap(removedConnections);
 	}
 
 	if (!newTakeoverPath.empty())
@@ -485,6 +501,33 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 				pSimulator->UpdateCommodityStats(pCity);	// what the city could buy or sell from its neighbours, as the game works out every month
 			}
 			Log::Line("Reloaded " + std::to_string(newSavedNeighborTiles.size()) + " cities saved by other mayors");
+		}
+	}
+
+	// The open city's end of connections its neighbours removed (after the neighbours are reloaded, above)
+	if (!newRemovedConnections.empty() && IsOpenCity(newRemovedConnectionsPath))
+	{
+		cISC4AppPtr pApp;
+		cISC4City* pCity = pApp->GetCity();
+		cISC4NeighborsSimulator* pSimulator = nullptr;
+		if (pCity && pCity->GetEstablished())
+		{
+			pSimulator = reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());
+		}
+		if (pSimulator)
+		{
+			for (const Bridge::Connection& connection : newRemovedConnections)
+			{
+				if (pSimulator->HasConnection(connection.type, connection.x, connection.z))
+				{
+					pSimulator->DeleteConnection(connection.type, connection.x, connection.z);
+					Log::Line("Removed the connection " + std::to_string(connection.type) + " at " + std::to_string(connection.x) + ", " + std::to_string(connection.z));
+				}
+				else
+				{
+					Log::Line("No connection " + std::to_string(connection.type) + " at " + std::to_string(connection.x) + ", " + std::to_string(connection.z) + " to remove");
+				}
+			}
 		}
 	}
 

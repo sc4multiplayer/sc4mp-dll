@@ -60,6 +60,10 @@ public:
 	// call from any thread.
 	void PostNeighborSaved(const std::string& path, int32_t x, int32_t z);
 
+	// Removes the open city's end of connections its neighbour at tile `x`, `z` removed, on the next frame, if the city saved at `path`
+	// is still the open one. Safe to call from any thread.
+	void PostNeighborConnectionsRemoved(const std::string& path, int32_t x, int32_t z, const std::vector<Bridge::Connection>& connections);
+
 	// Cancels the deals the last new deal advice was about (its Decline link). Called on the game thread.
 	void DeclineNeighborDeals();
 
@@ -155,6 +159,8 @@ private:
 	std::vector<PendingDeals> neighborDeals;	// neighbours' new and cancelled deals, until the next frame
 	std::string savedNeighborsPath;	// the open city, and the cities in its region whose savegames were replaced, until the next frame
 	std::vector<std::pair<int32_t, int32_t>> savedNeighborTiles;
+	std::string removedConnectionsPath;	// the open city, and its end of connections its neighbours removed, until the next frame
+	std::vector<Bridge::Connection> removedConnections;
 	std::map<std::string, ULONGLONG> lastAdviceTimes;	// when each kind of advice was last shown
 	std::vector<int32_t> declinableDeals;	// the deals the last new deal advice was about, and the neighbour they're with
 	int32_t declinableDealsX = 0;

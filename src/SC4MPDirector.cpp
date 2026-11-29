@@ -127,6 +127,14 @@ public:
 				chat.Post(text, false);
 			}
 		});
+		bridge.SetNeighborConnectionsRemovedHandler([this](const std::string& path, int32_t x, int32_t z, const std::string& text, const std::vector<Bridge::Connection>& connections)
+		{
+			guard.PostNeighborConnectionsRemoved(path, x, z, connections);
+			if (!text.empty())
+			{
+				chat.Post(text, false);
+			}
+		});
 		bridge.SetNeighborSavedHandler([this](const std::string& path, int32_t x, int32_t z) { guard.PostNeighborSaved(path, x, z); });
 		bridge.SetNeighborDealsHandler([this](const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborDeals& deals)
 		{
