@@ -90,8 +90,10 @@ public:
 		std::string city;
 		std::string addedText;	// for the advisor, eg. "sell us power" (from the neighbour's side)
 		std::string removedText;	// eg. "buy power from them" (from the open city's side)
-		int32_t cityX = 0;	// the open city's tile
+		int32_t cityX = 0;	// the open city's top left tile
 		int32_t cityZ = 0;
+		int32_t citySize = 1;	// in tiles
+		int32_t neighborSize = 1;
 		bool loaded = false;	// the city was loaded with them, so the game already has them
 	};
 

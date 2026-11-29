@@ -1238,7 +1238,7 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 				int32_t otherX = 0;
 				int32_t otherZ = 0;
 				pDeal->GetRegionCellOnOtherSideOfConnection(otherX, otherZ);
-				if (otherX != pending.x || otherZ != pending.z)
+				if (!IsInCity(otherX, otherZ, pending.x, pending.z, deals.neighborSize))
 				{
 					return;
 				}
@@ -1295,7 +1295,7 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 				Log::Line("Neighbour's deal " + std::to_string(type) + " from " + std::to_string(cityX) + ", " + std::to_string(cityZ) + " to " + std::to_string(otherX) + ", " + std::to_string(otherZ));
 				bool wanted = std::find(deals.added.begin(), deals.added.end(), type) != deals.added.end();
 				bool known = std::find(existing.begin(), existing.end(), type) != existing.end();
-				if (cityX == deals.cityX && cityZ == deals.cityZ && otherX == pending.x && otherZ == pending.z && wanted && !known)
+				if (IsInCity(cityX, cityZ, deals.cityX, deals.cityZ, deals.citySize) && IsInCity(otherX, otherZ, pending.x, pending.z, deals.neighborSize) && wanted && !known)
 				{
 					ShiftDealDates(pCity, pDeal);
 					pSimulator->AddDeal(pDeal);
@@ -1315,6 +1315,7 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 	{
 		// The deals the advice's Decline link cancels
 		declinableDealsX = pending.x;
+		declinableDealsSize = deals.neighborSize;
 		declinableDealsZ = pending.z;
 		declinableDeals = deals.added;
 		RegisterAdviceCommands();
@@ -1382,7 +1383,7 @@ void GuardDialog::DeclineNeighborDeals()
 			int32_t otherX = 0;
 			int32_t otherZ = 0;
 			pDeal->GetRegionCellOnOtherSideOfConnection(otherX, otherZ);
-			if (otherX == declinableDealsX && otherZ == declinableDealsZ && std::find(declinableDeals.begin(), declinableDeals.end(), pDeal->GetType()) != declinableDeals.end())
+			if (IsInCity(otherX, otherZ, declinableDealsX, declinableDealsZ, declinableDealsSize) && std::find(declinableDeals.begin(), declinableDeals.end(), pDeal->GetType()) != declinableDeals.end())
 			{
 				pDeal->Cancel();
 				cancelled++;
@@ -1446,6 +1447,11 @@ bool GuardDialog::ReloadNeighbor(int32_t x, int32_t z)
 }
 
 // Whether the city saved at `path` is the one open in game
+bool GuardDialog::IsInCity(int32_t x, int32_t z, int32_t cityX, int32_t cityZ, int32_t size)
+{
+	return x >= cityX && x < cityX + size && z >= cityZ && z < cityZ + size;
+}
+
 bool GuardDialog::IsOpenCity(const std::string& path)
 {
 	cISC4AppPtr pApp;

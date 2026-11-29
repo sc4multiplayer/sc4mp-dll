@@ -138,6 +138,9 @@ private:
 	void SetText(uint32_t id, const std::string& text);
 
 	static bool IsOpenCity(const std::string& path);
+	// Whether tile `x`, `z` is in the city whose top left tile is `cityX`, `cityZ`, `size` tiles across. A deal has the tile of the
+	// cell at each end of its connection, which may be any tile of a large city.
+	static bool IsInCity(int32_t x, int32_t z, int32_t cityX, int32_t cityZ, int32_t size);
 	static bool IsGameModal();
 	static bool IsSameSavegame(const std::string& a, const std::string& b);
 
@@ -175,6 +178,7 @@ private:
 	std::vector<int32_t> declinableDeals;	// the deals the last new deal advice was about, and the neighbour they're with
 	int32_t declinableDealsX = 0;
 	int32_t declinableDealsZ = 0;
+	int32_t declinableDealsSize = 1;
 	void* registeredAdvisorSystem = nullptr;	// the advisor system the advice script's command was added to
 
 	std::string renamedPath;	// the open city's savegame, if its mayor name was set, so it's set once per open

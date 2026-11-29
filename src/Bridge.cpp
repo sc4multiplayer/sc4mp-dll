@@ -551,6 +551,14 @@ void Bridge::HandleLine(const std::string& line)
 			deals.removedText = message["removed_text"];
 			deals.cityX = std::atoi(message["city_x"].c_str());
 			deals.cityZ = std::atoi(message["city_z"].c_str());
+			if (!message["city_size"].empty())
+			{
+				deals.citySize = std::atoi(message["city_size"].c_str());
+			}
+			if (!message["neighbor_size"].empty())
+			{
+				deals.neighborSize = std::atoi(message["neighbor_size"].c_str());
+			}
 			deals.loaded = message["loaded"] == "true";
 			neighborDealsHandler(message["path"], std::atoi(message["x"].c_str()), std::atoi(message["z"].c_str()), message["title"], message["text"], deals);
 		}
