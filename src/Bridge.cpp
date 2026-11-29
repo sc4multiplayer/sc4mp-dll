@@ -147,6 +147,11 @@ void Bridge::SetNeighborDealsHandler(NeighborDealsHandler handler)
 	neighborDealsHandler = std::move(handler);
 }
 
+void Bridge::SetSyncedHandler(SyncedHandler handler)
+{
+	syncedHandler = std::move(handler);
+}
+
 void Bridge::SetNeighborConnectionsRemovedHandler(NeighborConnectionsRemovedHandler handler)
 {
 	neighborConnectionsRemovedHandler = std::move(handler);
@@ -511,6 +516,15 @@ void Bridge::HandleLine(const std::string& line)
 				start = end + 1;
 			}
 			neighborConnectionsRemovedHandler(message["path"], std::atoi(message["x"].c_str()), std::atoi(message["z"].c_str()), message["text"], connections);
+		}
+	}
+	else if (type == "synced")
+	{
+		// Answered once the game has what the launcher posted before it
+		Log::Line("Launcher (synced): " + message["hashcode"]);
+		if (syncedHandler)
+		{
+			syncedHandler(message["hashcode"]);
 		}
 	}
 	else if (type == "neighbor_saved")

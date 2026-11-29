@@ -108,6 +108,10 @@ public:
 		int32_t x = 0;
 		int32_t z = 0;
 	};
+	// The launcher downloaded the server's copy of the open city (with md5 `hashcode`), which has what its neighbours changed in it
+	using SyncedHandler = std::function<void(const std::string& hashcode)>;
+	void SetSyncedHandler(SyncedHandler handler);
+
 	using NeighborConnectionsRemovedHandler = std::function<void(const std::string& path, int32_t x, int32_t z, const std::string& text, const std::vector<Connection>& connections)>;
 	void SetNeighborConnectionsRemovedHandler(NeighborConnectionsRemovedHandler handler);
 
@@ -151,6 +155,7 @@ private:
 	NeighborDealsHandler neighborDealsHandler;
 	NeighborSavedHandler neighborSavedHandler;
 	NeighborConnectionsRemovedHandler neighborConnectionsRemovedHandler;
+	SyncedHandler syncedHandler;
 	AlertHandler alertHandler;
 	LostHandler lostHandler;
 

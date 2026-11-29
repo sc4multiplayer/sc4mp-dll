@@ -135,6 +135,14 @@ public:
 				chat.Post(text, false);
 			}
 		});
+		bridge.SetSyncedHandler([this](const std::string& hashcode) { guard.PostSynced(hashcode); });
+		guard.SetSyncedHandler([this](const std::string& hashcode)
+		{
+			JsonWriter message;
+			message.Add("type", "synced");
+			message.Add("hashcode", hashcode);
+			bridge.Send(message);
+		});
 		bridge.SetNeighborSavedHandler([this](const std::string& path, int32_t x, int32_t z) { guard.PostNeighborSaved(path, x, z); });
 		bridge.SetNeighborDealsHandler([this](const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborDeals& deals)
 		{

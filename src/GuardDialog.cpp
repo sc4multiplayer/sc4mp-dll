@@ -175,6 +175,11 @@ void GuardDialog::Start(ParentFunction parent)
 	started = true;
 }
 
+void GuardDialog::SetSyncedHandler(SyncedFunction handler)
+{
+	syncedHandler = std::move(handler);
+}
+
 void GuardDialog::Stop()
 {
 	if (!started)
@@ -294,6 +299,12 @@ void GuardDialog::PostNeighborSaved(const std::string& path, int32_t x, int32_t 
 	{
 		savedNeighborTiles.emplace_back(x, z);
 	}
+}
+
+void GuardDialog::PostSynced(const std::string& hashcode)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+	syncedHashcodes.push_back(hashcode);
 }
 
 void GuardDialog::PostNeighborConnectionsRemoved(const std::string& path, int32_t x, int32_t z, const std::vector<Bridge::Connection>& connections)
@@ -456,6 +467,7 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	std::vector<std::pair<int32_t, int32_t>> newSavedNeighborTiles;
 	std::string newRemovedConnectionsPath;
 	std::vector<Bridge::Connection> newRemovedConnections;
+	std::vector<std::string> newSyncedHashcodes;
 	{
 		std::lock_guard<std::mutex> lock(inboxMutex);
 		warning.swap(pendingWarning);
@@ -471,6 +483,7 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 		newSavedNeighborTiles.swap(savedNeighborTiles);
 		newRemovedConnectionsPath.swap(removedConnectionsPath);
 		newRemovedConnections.swap(removedConnections);
+		newSyncedHashcodes.swap(syncedHashcodes);
 	}
 
 	if (!newTakeoverPath.empty())
@@ -535,6 +548,15 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	for (const PendingDeals& pending : newNeighborDeals)
 	{
 		ApplyNeighborDeals(pending);
+	}
+
+	// After all of the above, which the launcher posted before these
+	for (const std::string& hashcode : newSyncedHashcodes)
+	{
+		if (syncedHandler)
+		{
+			syncedHandler(hashcode);
+		}
 	}
 
 	// The game's own prompt just after the city opens comes first, since it's modal and in front: the warning waits for

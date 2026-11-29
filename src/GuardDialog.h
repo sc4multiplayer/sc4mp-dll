@@ -28,11 +28,15 @@ class GuardDialog final : public cRZBaseSystemService, private cIGZWinProc
 {
 public:
 	using ParentFunction = std::function<cIGZWin*()>;
+	using SyncedFunction = std::function<void(const std::string& hashcode)>;
 
 	GuardDialog();
 
 	// Starts updating every frame. `getParent` returns the city view's window, which the warning is shown in.
 	void Start(ParentFunction getParent);
+
+	// Called on the game thread with what `PostSynced` posted, once everything posted before it has been done
+	void SetSyncedHandler(SyncedFunction handler);
 	void Stop();
 
 	// Shows the warning for the city saved at `path`, if it's still the open city by then. Safe to call from any thread.
@@ -59,6 +63,10 @@ public:
 	// launcher replaced it, so the open city sees what changed there (eg. power to spare for a deal) without being loaded again. Safe to
 	// call from any thread.
 	void PostNeighborSaved(const std::string& path, int32_t x, int32_t z);
+
+	// Calls the synced handler with `hashcode` on the next frame, after what was posted before it (eg. a neighbour's connections and
+	// deals), so the launcher knows whether the game had them when it next saves. Safe to call from any thread.
+	void PostSynced(const std::string& hashcode);
 
 	// Removes the open city's end of connections its neighbour at tile `x`, `z` removed, on the next frame, if the city saved at `path`
 	// is still the open one. Safe to call from any thread.
@@ -134,6 +142,7 @@ private:
 	static bool IsSameSavegame(const std::string& a, const std::string& b);
 
 	ParentFunction getParent;
+	SyncedFunction syncedHandler;
 	bool started = false;
 	bool closeRequested = false;	// a button was clicked; the warning is removed on the next frame, outside the click
 	bool exitRequested = false;	// "Back to region" was clicked; the game is asked on the next frame, outside the click
@@ -161,6 +170,7 @@ private:
 	std::vector<std::pair<int32_t, int32_t>> savedNeighborTiles;
 	std::string removedConnectionsPath;	// the open city, and its end of connections its neighbours removed, until the next frame
 	std::vector<Bridge::Connection> removedConnections;
+	std::vector<std::string> syncedHashcodes;	// until the next frame
 	std::map<std::string, ULONGLONG> lastAdviceTimes;	// when each kind of advice was last shown
 	std::vector<int32_t> declinableDeals;	// the deals the last new deal advice was about, and the neighbour they're with
 	int32_t declinableDealsX = 0;
