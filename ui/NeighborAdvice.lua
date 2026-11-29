@@ -82,7 +82,9 @@ a.trigger = "1"
 a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
 a.frequency = 1
 a.title = [[text@82057dc4 #s@sc4mp_neighbor_city# Strikes a Deal with #city#]]
-a.message = [[text@9f64844f Mayor, #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has signed on to #s@sc4mp_neighbor_deals_added#. A friendly handshake goes a long way! The terms are in the <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">neighbor deals</a>. Shall we <a href="#link_id#game.retire_advice()">accept</a> them, or <a href="#link_id#game.sc4mp_decline_deals();game.retire_advice()">decline</a>?]]
+a.message = [[text@9f64844f Mayor, #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has signed on to #s@sc4mp_neighbor_deals_added#. A friendly handshake goes a long way! The terms are in the <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">neighbor deals</a>. Shall we accept?<p>
+
+<a href="#link_id#game.retire_advice()">Accept</a>   &nbsp;&nbsp;&nbsp;&nbsp;     <a href="#link_id#game.sc4mp_decline_deals();game.retire_advice()">Decline</a>]]	-- laid out like the game's reward offers
 a.priority = tuning_constants.ADVICE_PRIORITY_URGENT	-- it asks the player to accept or decline, so it pops up on every difficulty
 a.mood = advice_moods.GREAT_JOB
 
