@@ -504,7 +504,7 @@ void Bridge::HandleLine(const std::string& line)
 					end = text.size();
 				}
 				Connection connection;
-				if (std::sscanf(text.substr(start, end - start).c_str(), "%u,%d,%d", &connection.type, &connection.x, &connection.z) == 3)
+				if (sscanf_s(text.substr(start, end - start).c_str(), "%u,%d,%d", &connection.type, &connection.x, &connection.z) == 3)
 				{
 					connections.push_back(connection);
 				}
