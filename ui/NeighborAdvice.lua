@@ -45,7 +45,7 @@ a.frequency = 1
 a.title = [[text@00cd9044 All Roads Lead to #city#]]
 a.message = [[text@82026bd0 Mayor #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has just built #s@sc4mp_neighbor_transportation_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our city limits</a>, and I've had our crews finish the job on our side. More ways in and out of #city# means more commuters, more customers and more trucks full of goods, so keep an eye on the traffic it brings! Now that we're connected, it might be worth seeing what kind of <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">neighbor deals</a> they'll make with us.]]
 a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
-a.mood = advice_moods.GREAT_JOB
+a.mood = advice_moods.FLUFF -- color test
 
 ------------ Advice record ----
 -- A neighbour connected a power line to the city
@@ -58,7 +58,7 @@ a.frequency = 1
 a.title = [[text@93224c3f #city# Gets Plugged In]]
 a.message = [[text@f8e63de8 Good news, Mayor! #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has strung #s@sc4mp_neighbor_power_networks# all the way to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our border</a>, and I've hooked it up on our end. That means we can <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">buy or sell power</a> with our neighbor, a mighty handy safety net if our own plants ever fall short.]]
 a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
-a.mood = advice_moods.GREAT_JOB
+a.mood = 6 -- color test
 
 ------------ Advice record ----
 -- A neighbour connected a water pipe to the city
@@ -71,7 +71,7 @@ a.frequency = 1
 a.title = [[text@46915970 #city# Taps Into Its Neighbor]]
 a.message = [[text@438dfd5f Mayor, #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has laid #s@sc4mp_neighbor_water_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our border</a>, and I've connected it to our pipes. Now we can <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">buy or sell water</a> with our neighbor. Let's just hope they keep their pumps clean!]]
 a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
-a.mood = advice_moods.GREAT_JOB
+a.mood = 4 -- color test
 
 ------------ Advice record ----
 -- A neighbour made a deal with the city
