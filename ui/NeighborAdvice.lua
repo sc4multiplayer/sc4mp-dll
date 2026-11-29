@@ -96,7 +96,7 @@ a.event = sc4mp_events.NEIGHBOR_DEAL_REMOVED
 a.trigger = "1"
 a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
 a.frequency = 1
-a.title = [[text@71639c73 #s@sc4mp_neighbor_city# Backs Out of a Deal]]
+a.title = [[text@71639c73 #s@sc4mp_neighbor_city# Backs Out of the Deal]]
 a.message = [[text@df8162af Bad news, Mayor. #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has called off our deal to #s@sc4mp_neighbor_deals_removed#. Let's make sure we can cover the difference on our own, or look for a better offer in the <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">neighbor deals</a>.]]
 a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
 a.mood = advice_moods.BAD_JOB
