@@ -14,6 +14,7 @@
 #include "cISC4AdvisorSystem.h"
 #include "cISC4App.h"
 #include "cISC4City.h"
+#include "cISCLua.h"
 #include "cISC4Region.h"
 #include "cISC4RegionalCity.h"
 #include "cIGZMessageServer2.h"
@@ -1000,13 +1001,20 @@ bool GuardDialog::ShowNeighborAdvice(const Bridge::NeighborAdvice& advice)
 	{
 		return false;
 	}
+	cISCLua* pLua = pAdvisorSystem->GetScriptingContext();
+	if (!pLua)
+	{
+		return false;
+	}
 
-	cRZBaseString mayor(advice.mayor);
-	cRZBaseString city(advice.city);
-	cRZBaseString networks(advice.networks);
-	pAdvisorSystem->SetGlobalValue("sc4mp_neighbor_mayor", &mayor);
-	pAdvisorSystem->SetGlobalValue("sc4mp_neighbor_city", &city);
-	pAdvisorSystem->SetGlobalValue("sc4mp_neighbor_networks", &networks);
+	// The globals the advice's text uses (SetGlobalValue doesn't set Lua globals the text can use)
+	std::string networksGlobal = "sc4mp_neighbor_" + advice.advisor + "_networks";
+	pLua->PushString(advice.mayor.c_str());
+	pLua->SetGlobal("sc4mp_neighbor_mayor");
+	pLua->PushString(advice.city.c_str());
+	pLua->SetGlobal("sc4mp_neighbor_city");
+	pLua->PushString(advice.networks.c_str());
+	pLua->SetGlobal(networksGlobal.c_str());
 
 	// The middle of the cell, in the game's world coordinates (16 m per cell)
 	cRZAutoRefCount<cISC4AdviceSubject> pSubject;

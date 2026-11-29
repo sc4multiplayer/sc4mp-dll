@@ -6,6 +6,7 @@ The scripts use the images as `image={46a006b0,<instance>}`, like the game's own
 Usage: python tools/make-ui-dat.py [output.dat]
 """
 
+import re
 import struct
 import sys
 import time
@@ -52,6 +53,11 @@ LUA_FILES = {
 LUA_TYPE = 0xCA63E2A3
 LUA_GROUP = 0x4A5E8EF6
 
+# The scripts' texts, `[[text@<instance> <text>]]`, also go in the game's text database, in its advice texts' group, since the game
+# looks them up there and shows an error for those it can't find. The instances are random, so they don't clash with the game's.
+LTEXT_TYPE = 0x2026960B
+LTEXT_GROUP = 0x6A231EA4
+
 
 def make_dbpf(entries):
 	"""Returns a DBPF 1.0 file with index version 7.0, like the ones UIEditor and the Reader write. `entries` is a list of (type, group, instance, data)."""
@@ -88,6 +94,10 @@ def main():
 	for name, instance in LUA_FILES.items():
 		text = (root / "ui" / name).read_text(encoding="utf-8").replace("\r\n", "\n").replace("\n", "\r\n")
 		entries.append((LUA_TYPE, LUA_GROUP, instance, text.encode("utf-8")))
+
+		# The game's text format: the length in characters, 0x1000, then UTF-16
+		for text_instance, string in re.findall(r"\[\[text@([0-9a-fA-F]{8}) (.*?)\]\]", text, re.DOTALL):
+			entries.append((LTEXT_TYPE, LTEXT_GROUP, int(text_instance, 16), struct.pack("<2H", len(string), 0x1000) + string.encode("utf-16-le")))
 
 	output.write_bytes(make_dbpf(entries))
 	print(f"Wrote {output}")
