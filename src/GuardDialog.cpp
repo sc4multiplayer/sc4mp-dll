@@ -1,6 +1,7 @@
 #include "GuardDialog.h"
 #include "ChatPanel.h"
 #include "GZWinInterfaces.h"
+#include "CrashGuard.h"
 #include "Log.h"
 #include "Text.h"
 
@@ -136,11 +137,24 @@ static std::vector<std::wstring> WrapToWidth(const std::wstring& text, int32_t w
 static GuardDialog* spGuardDialog = nullptr;
 
 // game.sc4mp_decline_deals(), which the new deal advice's Decline link runs
+// Calls `function` in a guard, and if it faults, tells the player that SC4MP skipped it instead of letting the game crash
+template <typename Function>
+bool GuardDialog::GuardedCall(const char* what, Function& function)
+{
+	if (CrashGuard::Call(what, function))
+	{
+		return true;
+	}
+	PostAlert("SC4MP", std::string("Something went wrong while ") + what + ", so SC4MP skipped it. Your city is fine, but please send SC4MP.log (next to the SC4MP DLL) to the SC4MP team.");
+	return false;
+}
+
 static int32_t DeclineNeighborDealsCommand(lua_State* pState)
 {
 	if (spGuardDialog)
 	{
-		spGuardDialog->DeclineNeighborDeals();
+		auto decline = [&]() { spGuardDialog->DeclineNeighborDeals(); };
+		spGuardDialog->GuardedCall("declining the neighbours' deals", decline);
 	}
 	return 0;
 }
@@ -486,68 +500,39 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 		newSyncedHashcodes.swap(syncedHashcodes);
 	}
 
+	// Each in a guard, so a fault in the game's code for one of them skips it instead of crashing the game
 	if (!newTakeoverPath.empty())
 	{
-		TakeOver(newTakeoverPath, newTakeoverMayor);
+		auto takeOver = [&]() { TakeOver(newTakeoverPath, newTakeoverMayor); };
+		GuardedCall("taking over the city", takeOver);
 	}
 
 	if (!newNeighborConnectionTiles.empty())
 	{
-		BuildNeighborConnections(newNeighborConnectionsPath, newNeighborConnectionTiles, newNeighborConnectionsTitle, newNeighborConnectionsText, newNeighborAdvices);
+		auto build = [&]() { BuildNeighborConnections(newNeighborConnectionsPath, newNeighborConnectionTiles, newNeighborConnectionsTitle, newNeighborConnectionsText, newNeighborAdvices); };
+		GuardedCall("building the neighbours' connections", build);
 	}
 
 	// Neighbours whose savegames were replaced, so the open city sees what changed there, eg. a new power plant they could sell
 	// power from. New connections and deals reload them too, below.
 	if (!newSavedNeighborTiles.empty() && IsOpenCity(newSavedNeighborsPath))
 	{
-		cISC4AppPtr pApp;
-		cISC4City* pCity = pApp->GetCity();
-		if (pCity && pCity->GetEstablished())
-		{
-			for (const std::pair<int32_t, int32_t>& tile : newSavedNeighborTiles)
-			{
-				ReloadNeighbor(tile.first, tile.second);
-			}
-			cISC4NeighborsSimulator* pSimulator = reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());
-			if (pSimulator)
-			{
-				pSimulator->UpdateCommodityStats(pCity);	// what the city could buy or sell from its neighbours, as the game works out every month
-			}
-			Log::Line("Reloaded " + std::to_string(newSavedNeighborTiles.size()) + " cities saved by other mayors");
-		}
+		auto reload = [&]() { ReloadSavedNeighbors(newSavedNeighborTiles); };
+		GuardedCall("reloading the cities saved by other mayors", reload);
 	}
 
 	// The open city's end of connections its neighbours removed (after the neighbours are reloaded, above)
 	if (!newRemovedConnections.empty() && IsOpenCity(newRemovedConnectionsPath))
 	{
-		cISC4AppPtr pApp;
-		cISC4City* pCity = pApp->GetCity();
-		cISC4NeighborsSimulator* pSimulator = nullptr;
-		if (pCity && pCity->GetEstablished())
-		{
-			pSimulator = reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());
-		}
-		if (pSimulator)
-		{
-			for (const Bridge::Connection& connection : newRemovedConnections)
-			{
-				if (pSimulator->HasConnection(connection.type, connection.x, connection.z))
-				{
-					pSimulator->DeleteConnection(connection.type, connection.x, connection.z);
-					Log::Line("Removed the connection " + std::to_string(connection.type) + " at " + std::to_string(connection.x) + ", " + std::to_string(connection.z));
-				}
-				else
-				{
-					Log::Line("No connection " + std::to_string(connection.type) + " at " + std::to_string(connection.x) + ", " + std::to_string(connection.z) + " to remove");
-				}
-			}
-		}
+		auto remove = [&]() { RemoveNeighborConnections(newRemovedConnections); };
+		GuardedCall("removing the connections the neighbours removed", remove);
 	}
 
 	// After the connections, since a deal needs one
 	for (const PendingDeals& pending : newNeighborDeals)
 	{
-		ApplyNeighborDeals(pending);
+		auto apply = [&]() { ApplyNeighborDeals(pending); };
+		GuardedCall("adding or cancelling the neighbours' deals", apply);
 	}
 
 	// After all of the above, which the launcher posted before these
@@ -1200,6 +1185,53 @@ bool GuardDialog::PushAdvice(const std::string& key, uint32_t eventID, const std
 	return pushed;
 }
 
+// Neighbours whose savegames were replaced, so the open city sees what changed there, eg. a new power plant they could sell power from
+void GuardDialog::ReloadSavedNeighbors(const std::vector<std::pair<int32_t, int32_t>>& tiles)
+{
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp->GetCity();
+	if (pCity && pCity->GetEstablished())
+	{
+		for (const std::pair<int32_t, int32_t>& tile : tiles)
+		{
+			ReloadNeighbor(tile.first, tile.second);
+		}
+		cISC4NeighborsSimulator* pSimulator = reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());
+		if (pSimulator)
+		{
+			pSimulator->UpdateCommodityStats(pCity);	// what the city could buy or sell from its neighbours, as the game works out every month
+		}
+		Log::Line("Reloaded " + std::to_string(tiles.size()) + " cities saved by other mayors");
+	}
+}
+
+// Removes the open city's end of connections its neighbours removed
+void GuardDialog::RemoveNeighborConnections(const std::vector<Bridge::Connection>& connections)
+{
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp->GetCity();
+	cISC4NeighborsSimulator* pSimulator = nullptr;
+	if (pCity && pCity->GetEstablished())
+	{
+		pSimulator = reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());
+	}
+	if (pSimulator)
+	{
+		for (const Bridge::Connection& connection : connections)
+		{
+			if (pSimulator->HasConnection(connection.type, connection.x, connection.z))
+			{
+				pSimulator->DeleteConnection(connection.type, connection.x, connection.z);
+				Log::Line("Removed the connection " + std::to_string(connection.type) + " at " + std::to_string(connection.x) + ", " + std::to_string(connection.z));
+			}
+			else
+			{
+				Log::Line("No connection " + std::to_string(connection.type) + " at " + std::to_string(connection.x) + ", " + std::to_string(connection.z) + " to remove");
+			}
+		}
+	}
+}
+
 // Adds the deals a neighbour made with the open city, and cancels the ones it cancelled, as the game does when the city loads: it reloads
 // the neighbour from its savegame, then copies its deals with this city from this city's side. Then the utilities advisor tells the
 // player, or a notice does if it can't. Deals the city was loaded with are already there, so then only the advisor speaks.
@@ -1443,15 +1475,23 @@ bool GuardDialog::ReloadNeighbor(int32_t x, int32_t z)
 		return false;
 	}
 	pRegion->ReloadCity(pNeighbor);	// returns nothing in the game, whatever the pinned header says
+
+	// The game takes the city out of the region before reading its savegame again, and leaves it out if it can't read it
+	if (!pRegion->GetCity(static_cast<uint32_t>(x), static_cast<uint32_t>(z)))
+	{
+		Log::Line("The neighbour at " + std::to_string(x) + ", " + std::to_string(z) + " couldn't be read back after reloading it, so it's missing from the region");
+		return false;
+	}
+	Log::Line("Reloaded the neighbour at " + std::to_string(x) + ", " + std::to_string(z));
 	return true;
 }
 
-// Whether the city saved at `path` is the one open in game
 bool GuardDialog::IsInCity(int32_t x, int32_t z, int32_t cityX, int32_t cityZ, int32_t size)
 {
 	return x >= cityX && x < cityX + size && z >= cityZ && z < cityZ + size;
 }
 
+// Whether the city saved at `path` is the one open in game
 bool GuardDialog::IsOpenCity(const std::string& path)
 {
 	cISC4AppPtr pApp;

@@ -24,6 +24,14 @@ static void GetLogPath(wchar_t (&path)[MAX_PATH])
 	}
 }
 
+std::wstring Log::Directory()
+{
+	wchar_t path[MAX_PATH]{};
+	GetLogPath(path);
+	std::wstring directory = path;
+	return directory.substr(0, directory.rfind(L'\\') + 1);
+}
+
 void Log::Line(const std::string& line)
 {
 	// The bridge thread logs too, so lines must not interleave

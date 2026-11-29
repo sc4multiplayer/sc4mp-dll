@@ -20,6 +20,7 @@
     <ClCompile Include="..\vendor\gzcom-dll\gzcom-dll\src\SCLuaUtil.cpp" />
     <ClCompile Include="Bridge.cpp" />
     <ClCompile Include="ChatPanel.cpp" />
+    <ClCompile Include="CrashGuard.cpp" />
     <ClCompile Include="GuardDialog.cpp" />
     <ClCompile Include="Json.cpp" />
     <ClCompile Include="Log.cpp" />
@@ -32,6 +33,7 @@
     <ClInclude Include="..\vendor\gzcom-dll\gzcom-dll\include\cRZCOMDllDirector.h" />
     <ClInclude Include="Bridge.h" />
     <ClInclude Include="ChatPanel.h" />
+    <ClInclude Include="CrashGuard.h" />
     <ClInclude Include="GuardDialog.h" />
     <ClInclude Include="GZWinInterfaces.h" />
     <ClInclude Include="Json.h" />

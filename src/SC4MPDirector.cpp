@@ -3,6 +3,7 @@
 #include "ChatPanel.h"
 #include "GuardDialog.h"
 #include "Json.h"
+#include "CrashGuard.h"
 #include "Log.h"
 #include "Text.h"
 
@@ -72,6 +73,7 @@ public:
 	bool OnStart(cIGZCOM* pCOM)
 	{
 		Log::Line("SC4MP DLL " PLUGIN_VERSION_STR " started");
+		CrashGuard::Install();
 
 		cIGZFrameWork* const pFramework = pCOM->FrameWork();
 

@@ -138,6 +138,11 @@ private:
 	void SetText(uint32_t id, const std::string& text);
 
 	static bool IsOpenCity(const std::string& path);
+
+	template <typename Function>
+	bool GuardedCall(const char* what, Function& function);
+	void ReloadSavedNeighbors(const std::vector<std::pair<int32_t, int32_t>>& tiles);
+	void RemoveNeighborConnections(const std::vector<Bridge::Connection>& connections);
 	// Whether tile `x`, `z` is in the city whose top left tile is `cityX`, `cityZ`, `size` tiles across. A deal has the tile of the
 	// cell at each end of its connection, which may be any tile of a large city.
 	static bool IsInCity(int32_t x, int32_t z, int32_t cityX, int32_t cityZ, int32_t size);
