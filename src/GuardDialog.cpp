@@ -1143,10 +1143,16 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 		{
 			int32_t neighborX = 0;
 			int32_t neighborZ = 0;
-			if (!pNeighbor->GetPosition(neighborX, neighborZ) || neighborX != pending.x || neighborZ != pending.z)
+			if (!pNeighbor || !pNeighbor->GetPosition(neighborX, neighborZ))
 			{
 				return;
 			}
+			Log::Line("Adjacent city at " + std::to_string(neighborX) + ", " + std::to_string(neighborZ));
+			if (neighborX != pending.x || neighborZ != pending.z)
+			{
+				return;
+			}
+			pNeighbor->UpdateLocalDeals();	// as the game does before reading them when the city loads
 
 			// The pinned gzcom-dll declares GetLocalDeals with a std::list, but the game fills in its own list, which is passed by reference all the same
 			SC4List<cISC4NeighborDeal*> neighborDeals;
@@ -1166,6 +1172,7 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 				pDeal->GetRegionCellOnCitySideOfConnection(cityX, cityZ);
 				pDeal->GetRegionCellOnOtherSideOfConnection(otherX, otherZ);
 				int32_t type = pDeal->GetType();
+				Log::Line("Neighbour's deal " + std::to_string(type) + " from " + std::to_string(cityX) + ", " + std::to_string(cityZ) + " to " + std::to_string(otherX) + ", " + std::to_string(otherZ));
 				bool wanted = std::find(deals.added.begin(), deals.added.end(), type) != deals.added.end();
 				bool known = std::find(existing.begin(), existing.end(), type) != existing.end();
 				if (cityX == deals.cityX && cityZ == deals.cityZ && otherX == pending.x && otherZ == pending.z && wanted && !known)
