@@ -1,7 +1,8 @@
 --#-package:5cbef76b# -- package signature, which makes the game run this script after its own advice scripts
 
 -----------------------------------------------------------------------------------------
--- Advice for SC4MP: an advisor tells the player when a neighbouring mayor has connected a network to their city while it's open.
+-- Advice for SC4MP: an advisor tells the player when a neighbouring mayor has connected a network to their city, or made or cancelled a
+-- deal with it, while it's open or since it was last saved.
 -- The DLL sets the globals below, then pushes the event for the advisor, with the connection's location as the event's subject.
 -- Each advisor has its own networks, since the game may fill in the text of all three after the DLL has pushed them.
 --
@@ -10,6 +11,8 @@
 --    sc4mp_neighbor_transportation_networks  -- eg. "a road", or "2 roads and an avenue"
 --    sc4mp_neighbor_power_networks           -- eg. "a power line"
 --    sc4mp_neighbor_water_networks           -- eg. "a water pipe"
+--    sc4mp_neighbor_deals_added              -- eg. "sell us power", from the neighbour's side
+--    sc4mp_neighbor_deals_removed            -- eg. "buy power from them", from the city's side
 --
 -- The event IDs must match the DLL's (GuardDialog.cpp). The texts are also in the game's text database (as `text@<id>`), which
 -- `tools/make-ui-dat.py` writes from this file, since the game shows an error for text that isn't in it.
@@ -19,11 +22,15 @@ sc4mp_neighbor_city = ""
 sc4mp_neighbor_transportation_networks = ""
 sc4mp_neighbor_power_networks = ""
 sc4mp_neighbor_water_networks = ""
+sc4mp_neighbor_deals_added = ""
+sc4mp_neighbor_deals_removed = ""
 
 sc4mp_events = {}
    sc4mp_events.NEIGHBOR_CONNECTION_TRANSPORTATION = hex2dec('b65dd15d')
    sc4mp_events.NEIGHBOR_CONNECTION_POWER = hex2dec('517687c4')
    sc4mp_events.NEIGHBOR_CONNECTION_WATER = hex2dec('5057eb73')
+   sc4mp_events.NEIGHBOR_DEAL_ADDED = hex2dec('d3890566')
+   sc4mp_events.NEIGHBOR_DEAL_REMOVED = hex2dec('53882d46')
 
 ------------ Advice record ----
 -- A neighbour connected a road, rail, highway, etc. to the city
@@ -63,3 +70,29 @@ a.title = [[text@46915970 #city# Taps Into Its Neighbor]]
 a.message = [[text@438dfd5f Mayor, #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has laid #s@sc4mp_neighbor_water_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our border</a>, and I've connected it to our pipes. Now we can <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">buy or sell water</a> with our neighbor. Let's just hope they keep their pumps clean!]]
 a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
 a.mood = advice_moods.GREAT_JOB
+
+------------ Advice record ----
+-- A neighbour made a deal with the city
+a = advices : create_advice(hex2dec('1c75104d'), nil)
+a.type = advice_types.UTILITIES
+a.event = sc4mp_events.NEIGHBOR_DEAL_ADDED
+a.trigger = "1"
+a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
+a.frequency = 1
+a.title = [[text@82057dc4 #s@sc4mp_neighbor_city# Strikes a Deal with #city#]]
+a.message = [[text@9f64844f Mayor, #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has signed on to #s@sc4mp_neighbor_deals_added#. A friendly handshake goes a long way! The terms are in the <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">neighbor deals</a>, and if they don't suit us, you can cancel it there.]]
+a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
+a.mood = advice_moods.GREAT_JOB
+
+------------ Advice record ----
+-- A neighbour cancelled a deal with the city
+a = advices : create_advice(hex2dec('25af037f'), nil)
+a.type = advice_types.UTILITIES
+a.event = sc4mp_events.NEIGHBOR_DEAL_REMOVED
+a.trigger = "1"
+a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
+a.frequency = 1
+a.title = [[text@71639c73 #s@sc4mp_neighbor_city# Backs Out of a Deal]]
+a.message = [[text@df8162af Bad news, Mayor. #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has called off our deal to #s@sc4mp_neighbor_deals_removed#. Let's make sure we can cover the difference on our own, or look for a better offer in the <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">neighbor deals</a>.]]
+a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
+a.mood = advice_moods.BAD_JOB

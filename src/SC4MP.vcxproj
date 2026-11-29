@@ -35,6 +35,7 @@
     <ClInclude Include="GZWinInterfaces.h" />
     <ClInclude Include="Json.h" />
     <ClInclude Include="Log.h" />
+    <ClInclude Include="NeighborDeals.h" />
     <ClInclude Include="Text.h" />
     <ClInclude Include="version.h" />
   </ItemGroup>

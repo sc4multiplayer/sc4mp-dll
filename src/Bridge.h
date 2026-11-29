@@ -8,6 +8,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 // Talks to the SC4MP launcher over a local socket, using one JSON object per line.
 //
@@ -71,6 +72,7 @@ public:
 		std::string networks;	// eg. "a road", or "2 roads and an avenue"
 		int32_t cellX = 0;	// the open city's cell where one of them comes in
 		int32_t cellZ = 0;
+		bool loaded = false;	// the city was loaded with them, so the game has already built them
 	};
 
 	// The launcher replaced the savegame of the open city's neighbour at tile `x`, `z`, which has new connections to it.
@@ -78,6 +80,25 @@ public:
 	// the launcher sends the neighbour's connections in several messages, one per advisor.
 	using NeighborConnectionsHandler = std::function<void(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const NeighborAdvice& advice)>;
 	void SetNeighborConnectionsHandler(NeighborConnectionsHandler handler);
+
+	// A neighbour's new and cancelled deals with the open city
+	struct NeighborDeals
+	{
+		std::vector<int32_t> added;	// deal types from the open city's side, eg. 0x4773FFE0 to buy power
+		std::vector<int32_t> removed;
+		std::string mayor;
+		std::string city;
+		std::string addedText;	// for the advisor, eg. "sell us power" (from the neighbour's side)
+		std::string removedText;	// eg. "buy power from them" (from the open city's side)
+		int32_t cityX = 0;	// the open city's tile
+		int32_t cityZ = 0;
+		bool loaded = false;	// the city was loaded with them, so the game already has them
+	};
+
+	// The launcher replaced the savegame of the open city's neighbour at tile `x`, `z`, which has new or cancelled deals with it,
+	// or the city was loaded with deals its neighbours made since it was saved. `text` is a line for the chat panel.
+	using NeighborDealsHandler = std::function<void(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const NeighborDeals& deals)>;
+	void SetNeighborDealsHandler(NeighborDealsHandler handler);
 
 	// Called on the bridge thread when the launcher can't be reached after it was connected (eg. it was closed), once until it
 	// connects again. Set it before Start().
@@ -112,6 +133,7 @@ private:
 	ClaimHandler claimHandler;
 	TakeoverHandler takeoverHandler;
 	NeighborConnectionsHandler neighborConnectionsHandler;
+	NeighborDealsHandler neighborDealsHandler;
 	AlertHandler alertHandler;
 	LostHandler lostHandler;
 

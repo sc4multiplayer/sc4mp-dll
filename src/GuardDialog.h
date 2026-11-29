@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <deque>
 #include <mutex>
 #include <utility>
@@ -14,6 +15,8 @@
 #include <Windows.h>
 
 class cIGZWin;
+class cISC4City;
+class cISC4NeighborDeal;
 
 // A warning shown when the player opens a city that belongs to another mayor, so they know before playing that their
 // saves won't be kept. The launcher decides (it knows who owns each tile) and sends a `guard` message after `city_loaded`.
@@ -47,6 +50,10 @@ public:
 	// saved at `path` is still the open one, when the launcher says that neighbour's savegame changed with new connections to
 	// it. Then the advisor in `advice` tells the player, or, without one, a notice does. Safe to call from any thread.
 	void PostNeighborConnections(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborAdvice& advice);
+
+	// Adds the deals the open city's neighbour at tile `x`, `z` made with it, and cancels those it cancelled, on the next frame, if the
+	// city saved at `path` is still the open one. Then the utilities advisor tells the player. Safe to call from any thread.
+	void PostNeighborDeals(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborDeals& deals);
 
 	// Shows the warning right away if the city saved at `path`, which just opened, is in the launcher's list, so it
 	// comes before the game's own prompts (eg. to reconcile the edges). Called on the game thread.
@@ -87,6 +94,20 @@ private:
 	void TakeOver(const std::string& path, const std::string& mayor);
 	void BuildNeighborConnections(const std::string& path, const std::vector<std::pair<int32_t, int32_t>>& tiles, const std::string& title, const std::string& text, const std::vector<Bridge::NeighborAdvice>& advices);
 	bool ShowNeighborAdvice(const Bridge::NeighborAdvice& advice);
+	bool PushAdvice(const std::string& key, uint32_t eventID, const std::vector<std::pair<std::string, std::string>>& globals, bool hasLocation, float x, float z);
+	bool ReloadNeighbor(int32_t x, int32_t z);
+
+	struct PendingDeals
+	{
+		std::string path;
+		int32_t x = 0;
+		int32_t z = 0;
+		std::string title;
+		std::string text;
+		Bridge::NeighborDeals deals;
+	};
+	void ApplyNeighborDeals(const PendingDeals& pending);
+	void ShiftDealDates(cISC4City* pCity, cISC4NeighborDeal* pDeal);
 	void Close();
 	bool Click(uint32_t buttonID);
 	void StartDragging(int32_t x, int32_t y);
@@ -122,6 +143,8 @@ private:
 	std::string neighborConnectionsTitle;	// the notice shown once they're built
 	std::string neighborConnectionsText;
 	std::vector<Bridge::NeighborAdvice> neighborAdvices;	// what the advisors say once they're built
+	std::vector<PendingDeals> neighborDeals;	// neighbours' new and cancelled deals, until the next frame
+	std::map<std::string, ULONGLONG> lastAdviceTimes;	// when each kind of advice was last shown
 
 	std::string renamedPath;	// the open city's savegame, if its mayor name was set, so it's set once per open
 

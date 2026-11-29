@@ -127,6 +127,14 @@ public:
 				chat.Post(text, false);
 			}
 		});
+		bridge.SetNeighborDealsHandler([this](const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborDeals& deals)
+		{
+			guard.PostNeighborDeals(path, x, z, title, text, deals);
+			if (!text.empty())
+			{
+				chat.Post(text, false);
+			}
+		});
 
 		// Without the launcher, saves don't reach the server, so say so in the panel's status, in chat and in an alert. The launcher
 		// sends its status again if it connects again.

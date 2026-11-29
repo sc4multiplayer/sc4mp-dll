@@ -15,6 +15,9 @@
 #include "cISC4App.h"
 #include "cISC4City.h"
 #include "cISCLua.h"
+#include "cISC4Simulator.h"
+#include "cIGZDate.h"
+#include "NeighborDeals.h"
 #include "cISC4Region.h"
 #include "cISC4RegionalCity.h"
 #include "cIGZMessageServer2.h"
@@ -28,6 +31,8 @@
 #include <algorithm>
 #include <cctype>
 #include <iterator>
+#include <list>
+#include <map>
 #include <vector>
 
 // Sent by Reconcile Edges when it's done (per a decompilation of the Mac build). With the third value set, the open city's regional city builds
@@ -39,6 +44,11 @@ static constexpr uint32_t kSC4MessageRegionalCityChanged = 0xCA63D517;
 static constexpr uint32_t kNeighborConnectionTransportationEvent = 0xB65DD15D;
 static constexpr uint32_t kNeighborConnectionPowerEvent = 0x517687C4;
 static constexpr uint32_t kNeighborConnectionWaterEvent = 0x5057EB73;
+static constexpr uint32_t kNeighborDealAddedEvent = 0xD3890566;
+static constexpr uint32_t kNeighborDealRemovedEvent = 0x53882D46;
+
+// How long each kind of advice waits before it's shown again, so a neighbour saving again and again doesn't keep bringing up advisors
+static constexpr ULONGLONG kAdviceCooldown = 2 * 60 * 1000;
 
 // The game's advice subject, which is where an advice's links jump to (its class and interface, from the game's own code)
 static constexpr uint32_t kSC4AdviceSubjectClassID = 0x6A26D049;
@@ -256,6 +266,20 @@ void GuardDialog::PostNeighborConnections(const std::string& path, int32_t x, in
 	}
 }
 
+void GuardDialog::PostNeighborDeals(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborDeals& deals)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+
+	PendingDeals pending;
+	pending.path = path;
+	pending.x = x;
+	pending.z = z;
+	pending.title = title;
+	pending.text = text;
+	pending.deals = deals;
+	neighborDeals.push_back(pending);
+}
+
 void GuardDialog::CityOpened(const std::string& path)
 {
 	warnedPath.clear();
@@ -385,6 +409,7 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	std::string newNeighborConnectionsTitle;
 	std::string newNeighborConnectionsText;
 	std::vector<Bridge::NeighborAdvice> newNeighborAdvices;
+	std::vector<PendingDeals> newNeighborDeals;
 	{
 		std::lock_guard<std::mutex> lock(inboxMutex);
 		warning.swap(pendingWarning);
@@ -395,6 +420,7 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 		newNeighborConnectionsTitle.swap(neighborConnectionsTitle);
 		newNeighborConnectionsText.swap(neighborConnectionsText);
 		newNeighborAdvices.swap(neighborAdvices);
+		newNeighborDeals.swap(neighborDeals);
 	}
 
 	if (!newTakeoverPath.empty())
@@ -405,6 +431,12 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	if (!newNeighborConnectionTiles.empty())
 	{
 		BuildNeighborConnections(newNeighborConnectionsPath, newNeighborConnectionTiles, newNeighborConnectionsTitle, newNeighborConnectionsText, newNeighborAdvices);
+	}
+
+	// After the connections, since a deal needs one
+	for (const PendingDeals& pending : newNeighborDeals)
+	{
+		ApplyNeighborDeals(pending);
 	}
 
 	// The game's own prompt just after the city opens comes first, since it's modal and in front: the warning waits for
@@ -927,34 +959,31 @@ void GuardDialog::BuildNeighborConnections(const std::string& path, const std::v
 		return;	// SC4 builds all of them when the city is established
 	}
 
-	// The pinned gzcom-dll declares these with cISC4RegionalCity*, where the game uses a pointer to its own reference-counted
-	// holder of the regional city. The pointer GetCity returns is only passed back to ReloadCity, never used, so either works.
-	for (const std::pair<int32_t, int32_t>& tile : tiles)
+	// Connections the city was loaded with are already built, so only the advisors tell the player
+	bool loaded = !advices.empty() && advices.front().loaded;
+	if (!loaded)
 	{
-		cISC4RegionalCity* pNeighbor = pRegion->GetCity(static_cast<uint32_t>(tile.first), static_cast<uint32_t>(tile.second));
-		if (!pNeighbor)
+		for (const std::pair<int32_t, int32_t>& tile : tiles)
 		{
-			Log::Line("Unable to find the neighbour at " + std::to_string(tile.first) + ", " + std::to_string(tile.second));
-			continue;
+			ReloadNeighbor(tile.first, tile.second);
 		}
-		pRegion->ReloadCity(pNeighbor);	// returns nothing in the game, whatever the pinned header says
+
+		cIGZMessageServer2Ptr pMsgServ;
+		if (!pMsgServ)
+		{
+			return;
+		}
+
+		cRZMessage2Standard message;
+		message.SetType(kSC4MessageRegionalCityChanged);
+		message.SetData1(0);
+		message.SetData2(1);
+		message.SetData3(1);
+		message.AddRef();	// it's on the stack, so it must never be released to zero
+		pMsgServ->MessageSend(static_cast<cIGZMessage2Standard*>(&message));	// the game reads it as a cIGZMessage2Standard
+
+		Log::Line("Built the open city's end of its neighbours' connections");
 	}
-
-	cIGZMessageServer2Ptr pMsgServ;
-	if (!pMsgServ)
-	{
-		return;
-	}
-
-	cRZMessage2Standard message;
-	message.SetType(kSC4MessageRegionalCityChanged);
-	message.SetData1(0);
-	message.SetData2(1);
-	message.SetData3(1);
-	message.AddRef();	// it's on the stack, so it must never be released to zero
-	pMsgServ->MessageSend(static_cast<cIGZMessage2Standard*>(&message));	// the game reads it as a cIGZMessage2Standard
-
-	Log::Line("Built the open city's end of its neighbours' connections");
 
 	// The advisors tell the player, like the game's own advice, or a notice does if they can't
 	bool advised = !advices.empty();
@@ -994,6 +1023,28 @@ bool GuardDialog::ShowNeighborAdvice(const Bridge::NeighborAdvice& advice)
 		return false;
 	}
 
+	std::vector<std::pair<std::string, std::string>> globals;
+	globals.emplace_back("sc4mp_neighbor_mayor", advice.mayor);
+	globals.emplace_back("sc4mp_neighbor_city", advice.city);
+	globals.emplace_back("sc4mp_neighbor_" + advice.advisor + "_networks", advice.networks);
+
+	// The middle of the cell (the game's own subjects are in cells, not meters)
+	return PushAdvice(advice.advisor, eventID, globals, true, advice.cellX + 0.5f, advice.cellZ + 0.5f);
+}
+
+// Pushes the advice script's event `eventID` (ui/NeighborAdvice.lua) after setting the Lua `globals` its text uses, with the location its
+// go-to link jumps to, if it has one. A neighbour saving again and again shouldn't bring up an advisor every time, so each kind of advice
+// (`key`) waits a while before it's shown again; it still counts as shown. Returns false if it couldn't be pushed.
+bool GuardDialog::PushAdvice(const std::string& key, uint32_t eventID, const std::vector<std::pair<std::string, std::string>>& globals, bool hasLocation, float x, float z)
+{
+	ULONGLONG now = GetTickCount64();
+	std::map<std::string, ULONGLONG>::iterator last = lastAdviceTimes.find(key);
+	if (last != lastAdviceTimes.end() && now - last->second < kAdviceCooldown)
+	{
+		Log::Line("Skipped the " + key + " advice, which was shown less than " + std::to_string(kAdviceCooldown / 1000) + " seconds ago");
+		return true;
+	}
+
 	cISC4AppPtr pApp;
 	cISC4City* pCity = pApp->GetCity();
 	cISC4AdvisorSystem* pAdvisorSystem = pCity->GetAdvisorSystem();
@@ -1007,25 +1058,203 @@ bool GuardDialog::ShowNeighborAdvice(const Bridge::NeighborAdvice& advice)
 		return false;
 	}
 
-	// The globals the advice's text uses (SetGlobalValue doesn't set Lua globals the text can use)
-	std::string networksGlobal = "sc4mp_neighbor_" + advice.advisor + "_networks";
-	pLua->PushString(advice.mayor.c_str());
-	pLua->SetGlobal("sc4mp_neighbor_mayor");
-	pLua->PushString(advice.city.c_str());
-	pLua->SetGlobal("sc4mp_neighbor_city");
-	pLua->PushString(advice.networks.c_str());
-	pLua->SetGlobal(networksGlobal.c_str());
-
-	// The middle of the cell (the game's own subjects are in cells, not meters)
-	cRZAutoRefCount<cISC4AdviceSubject> pSubject;
-	if (RZGetCOMDllDirector()->GZCOM()->GetClassObject(kSC4AdviceSubjectClassID, kSC4AdviceSubjectIID, pSubject.AsPPVoid()))
+	// SetGlobalValue doesn't set Lua globals the text can use, so they're set in its Lua directly
+	for (const std::pair<std::string, std::string>& global : globals)
 	{
-		pSubject->SetLocation(advice.cellX + 0.5f, advice.cellZ + 0.5f);
+		pLua->PushString(global.second.c_str());
+		pLua->SetGlobal(global.first.c_str());
+	}
+
+	cRZAutoRefCount<cISC4AdviceSubject> pSubject;
+	if (hasLocation && RZGetCOMDllDirector()->GZCOM()->GetClassObject(kSC4AdviceSubjectClassID, kSC4AdviceSubjectIID, pSubject.AsPPVoid()))
+	{
+		pSubject->SetLocation(x, z);
 	}
 
 	bool pushed = pAdvisorSystem->PushEvent(static_cast<int32_t>(eventID), pSubject);
-	Log::Line("Pushed the " + advice.advisor + " advice for " + advice.networks + " from " + advice.city + ": " + std::to_string(pushed));
+	Log::Line("Pushed the " + key + " advice: " + std::to_string(pushed));
+	if (pushed)
+	{
+		lastAdviceTimes[key] = now;
+	}
 	return pushed;
+}
+
+// Adds the deals a neighbour made with the open city, and cancels the ones it cancelled, as the game does when the city loads: it reloads
+// the neighbour from its savegame, then copies its deals with this city from this city's side. Then the utilities advisor tells the
+// player, or a notice does if it can't. Deals the city was loaded with are already there, so then only the advisor speaks.
+void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
+{
+	if (!IsOpenCity(pending.path))
+	{
+		Log::Line("Ignored neighbour deals for a city that isn't open anymore: " + pending.path);
+		return;
+	}
+
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp->GetCity();
+	if (!pCity->GetEstablished())
+	{
+		return;
+	}
+
+	const Bridge::NeighborDeals& deals = pending.deals;
+	if (!deals.loaded)
+	{
+		cISC4NeighborsSimulator* pSimulator = reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());	// declared as intptr_t in the pinned gzcom-dll
+		if (!pSimulator || !ReloadNeighbor(pending.x, pending.z))
+		{
+			return;
+		}
+
+		// The deals the open city has with that neighbour, by type
+		std::vector<int32_t> existing;
+		int32_t cancelled = 0;
+		{
+			SC4List<cISC4NeighborDeal*> cityDeals;
+			pSimulator->FindDealsAll(cityDeals);
+			cityDeals.ForEach([&](cISC4NeighborDeal*& pDeal)
+			{
+				int32_t otherX = 0;
+				int32_t otherZ = 0;
+				pDeal->GetRegionCellOnOtherSideOfConnection(otherX, otherZ);
+				if (otherX != pending.x || otherZ != pending.z)
+				{
+					return;
+				}
+				if (std::find(deals.removed.begin(), deals.removed.end(), pDeal->GetType()) != deals.removed.end())
+				{
+					pDeal->Cancel();
+					cancelled++;
+				}
+				else
+				{
+					existing.push_back(pDeal->GetType());
+				}
+			});
+		}
+
+		// The neighbour's deals with the open city, from the open city's side, that it doesn't have yet. The neighbour comes from the
+		// simulator's list of adjacent cities, since the pinned gzcom-dll's Region::GetCity doesn't return a regional city.
+		int32_t added = 0;
+		SC4List<cISC4RegionalCity*> cities;
+		pSimulator->GetAdjacentCities(cities, false);
+		cities.ForEach([&](cISC4RegionalCity*& pNeighbor)
+		{
+			int32_t neighborX = 0;
+			int32_t neighborZ = 0;
+			if (!pNeighbor->GetPosition(neighborX, neighborZ) || neighborX != pending.x || neighborZ != pending.z)
+			{
+				return;
+			}
+
+			// The pinned gzcom-dll declares GetLocalDeals with a std::list, but the game fills in its own list, which is passed by reference all the same
+			SC4List<cISC4NeighborDeal*> neighborDeals;
+			pNeighbor->GetLocalDeals(reinterpret_cast<std::list<cISC4NeighborDeal*>&>(neighborDeals));
+			neighborDeals.ForEach([&](cISC4NeighborDeal*& pNeighborDeal)
+			{
+				cISC4NeighborDeal* pDeal = nullptr;
+				if (!pNeighborDeal || !pNeighborDeal->Clone(&pDeal, false) || !pDeal)
+				{
+					return;
+				}
+
+				int32_t cityX = 0;
+				int32_t cityZ = 0;
+				int32_t otherX = 0;
+				int32_t otherZ = 0;
+				pDeal->GetRegionCellOnCitySideOfConnection(cityX, cityZ);
+				pDeal->GetRegionCellOnOtherSideOfConnection(otherX, otherZ);
+				int32_t type = pDeal->GetType();
+				bool wanted = std::find(deals.added.begin(), deals.added.end(), type) != deals.added.end();
+				bool known = std::find(existing.begin(), existing.end(), type) != existing.end();
+				if (cityX == deals.cityX && cityZ == deals.cityZ && otherX == pending.x && otherZ == pending.z && wanted && !known)
+				{
+					ShiftDealDates(pCity, pDeal);
+					pSimulator->AddDeal(pDeal);
+					existing.push_back(type);
+					added++;
+				}
+				pDeal->Release();
+			});
+		});
+
+		pSimulator->MarkDealsDirty();
+		Log::Line("Added " + std::to_string(added) + " and cancelled " + std::to_string(cancelled) + " deals with the neighbour at " + std::to_string(pending.x) + ", " + std::to_string(pending.z));
+	}
+
+	bool advised = true;
+	if (!deals.added.empty())
+	{
+		std::vector<std::pair<std::string, std::string>> globals;
+		globals.emplace_back("sc4mp_neighbor_mayor", deals.mayor);
+		globals.emplace_back("sc4mp_neighbor_city", deals.city);
+		globals.emplace_back("sc4mp_neighbor_deals_added", deals.addedText);
+		advised = PushAdvice("deals added", kNeighborDealAddedEvent, globals, false, 0, 0) && advised;
+	}
+	if (!deals.removed.empty())
+	{
+		std::vector<std::pair<std::string, std::string>> globals;
+		globals.emplace_back("sc4mp_neighbor_mayor", deals.mayor);
+		globals.emplace_back("sc4mp_neighbor_city", deals.city);
+		globals.emplace_back("sc4mp_neighbor_deals_removed", deals.removedText);
+		advised = PushAdvice("deals removed", kNeighborDealRemovedEvent, globals, false, 0, 0) && advised;
+	}
+	if (!advised && !pending.text.empty())
+	{
+		PostAlert(pending.title, pending.text);
+	}
+}
+
+// Moves a copied deal's dates by the days between the neighbour's game and this one, as the game does when the city loads, since
+// the neighbour's game may be months or years ahead or behind
+void GuardDialog::ShiftDealDates(cISC4City* pCity, cISC4NeighborDeal* pDeal)
+{
+	cIGZDate* pNow = pCity->GetSimulator()->GetSimDate();
+	cIGZDate* pDate = nullptr;
+	if (!pNow || !pNow->Clone(&pDate) || !pDate)
+	{
+		return;
+	}
+
+	pDeal->GetCurrentDate(*pDate);
+	int64_t delta = static_cast<int64_t>(pNow->DayNumber()) - static_cast<int64_t>(pDate->DayNumber());
+
+	pDeal->GetStartDate(*pDate);
+	pDate->Set(static_cast<uint32_t>(pDate->DayNumber() + delta));
+	pDeal->SetStartDate(*pDate);
+	pDeal->GetExpirationDate(*pDate);
+	pDate->Set(static_cast<uint32_t>(pDate->DayNumber() + delta));
+	pDeal->SetExpirationDate(*pDate);
+	pDeal->GetSuspensionDate(*pDate);
+	pDate->Set(static_cast<uint32_t>(pDate->DayNumber() + delta));
+	pDeal->SetSuspensionDate(*pDate);
+	pDeal->SetCurrentDate(*pNow);
+
+	pDate->Release();
+}
+
+// Reloads the open city's neighbour at tile `x`, `z` from its savegame, which the launcher replaced. Returns false if the region has no
+// city there (eg. it was founded after the region was loaded).
+bool GuardDialog::ReloadNeighbor(int32_t x, int32_t z)
+{
+	cISC4AppPtr pApp;
+	cISC4Region* pRegion = pApp->GetRegion();
+	if (!pRegion)
+	{
+		return false;
+	}
+
+	// The pinned gzcom-dll declares these with cISC4RegionalCity*, where the game uses a pointer to its own reference-counted
+	// holder of the regional city. The pointer GetCity returns is only passed back to ReloadCity, never used, so either works.
+	cISC4RegionalCity* pNeighbor = pRegion->GetCity(static_cast<uint32_t>(x), static_cast<uint32_t>(z));
+	if (!pNeighbor)
+	{
+		Log::Line("Unable to find the neighbour at " + std::to_string(x) + ", " + std::to_string(z));
+		return false;
+	}
+	pRegion->ReloadCity(pNeighbor);	// returns nothing in the game, whatever the pinned header says
+	return true;
 }
 
 // Whether the city saved at `path` is the one open in game

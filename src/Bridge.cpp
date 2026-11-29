@@ -19,6 +19,24 @@ static constexpr int kPollDelay = 100;			// milliseconds between checking for me
 static constexpr size_t kMaxQueuedMessages = 256;	// the oldest are dropped if the launcher stops reading
 static constexpr size_t kMaxLineLength = 64 * 1024;	// longer lines from the launcher are garbage, so the connection is reset
 
+// Reads deal types the launcher sends as hexadecimal, separated by commas, eg. "4773ffe0,4773ffe3"
+static std::vector<int32_t> ParseDealTypes(const std::string& text)
+{
+	std::vector<int32_t> types;
+	size_t start = 0;
+	while (start < text.size())
+	{
+		size_t end = text.find(',', start);
+		if (end == std::string::npos)
+		{
+			end = text.size();
+		}
+		types.push_back(static_cast<int32_t>(std::strtoul(text.substr(start, end - start).c_str(), nullptr, 16)));
+		start = end + 1;
+	}
+	return types;
+}
+
 Bridge::~Bridge()
 {
 	// Joining a thread while the DLL unloads can deadlock, so if Stop() wasn't called, let the thread die with the game
@@ -121,6 +139,11 @@ void Bridge::SetTakeoverHandler(TakeoverHandler handler)
 void Bridge::SetNeighborConnectionsHandler(NeighborConnectionsHandler handler)
 {
 	neighborConnectionsHandler = std::move(handler);
+}
+
+void Bridge::SetNeighborDealsHandler(NeighborDealsHandler handler)
+{
+	neighborDealsHandler = std::move(handler);
 }
 
 void Bridge::SetLostHandler(LostHandler handler)
@@ -447,7 +470,28 @@ void Bridge::HandleLine(const std::string& line)
 			advice.networks = message["networks"];
 			advice.cellX = std::atoi(message["cell_x"].c_str());
 			advice.cellZ = std::atoi(message["cell_z"].c_str());
+			advice.loaded = message["loaded"] == "true";
 			neighborConnectionsHandler(message["path"], std::atoi(message["x"].c_str()), std::atoi(message["z"].c_str()), message["title"], message["text"], advice);
+		}
+	}
+	else if (type == "neighbor_deals")
+	{
+		// A neighbour's savegame was replaced with new or cancelled deals with the open city, or the city loaded with new ones
+		Log::Line("Launcher (neighbor_deals): " + message["x"] + ", " + message["z"] + ": added " + message["added"] + ", removed " + message["removed"]);
+
+		if (neighborDealsHandler)
+		{
+			NeighborDeals deals;
+			deals.added = ParseDealTypes(message["added"]);
+			deals.removed = ParseDealTypes(message["removed"]);
+			deals.mayor = message["mayor"];
+			deals.city = message["city"];
+			deals.addedText = message["added_text"];
+			deals.removedText = message["removed_text"];
+			deals.cityX = std::atoi(message["city_x"].c_str());
+			deals.cityZ = std::atoi(message["city_z"].c_str());
+			deals.loaded = message["loaded"] == "true";
+			neighborDealsHandler(message["path"], std::atoi(message["x"].c_str()), std::atoi(message["z"].c_str()), message["title"], message["text"], deals);
 		}
 	}
 	else
