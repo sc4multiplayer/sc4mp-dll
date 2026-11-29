@@ -9,6 +9,8 @@
 #include "cIGZFrameWork.h"
 #include "cIGZWin.h"
 #include "cIGZWinMgr.h"
+#include "cISC4AdviceSubject.h"
+#include "cISC4AdvisorSystem.h"
 #include "cISC4App.h"
 #include "cISC4City.h"
 #include "cISC4Region.h"
@@ -21,6 +23,7 @@
 #include "GZServPtrs.h"
 #include "SC4UI.h"
 
+#include <algorithm>
 #include <cctype>
 #include <iterator>
 #include <vector>
@@ -28,6 +31,16 @@
 // Sent by Reconcile Edges when it's done (per a decompilation of the Mac build). With the third value set, the open city's regional city builds
 // its end of every connection its neighbours have to it.
 static constexpr uint32_t kSC4MessageRegionalCityChanged = 0xCA63D517;
+
+// The advice script's events (ui/NeighborAdvice.lua), one per advisor, for a neighbour's new connections. Random IDs, which must not be
+// used by the game or any other plugin.
+static constexpr uint32_t kNeighborConnectionTransportationEvent = 0xB65DD15D;
+static constexpr uint32_t kNeighborConnectionPowerEvent = 0x517687C4;
+static constexpr uint32_t kNeighborConnectionWaterEvent = 0x5057EB73;
+
+// The game's advice subject, which is where an advice's links jump to (its class and interface, from the game's own code)
+static constexpr uint32_t kSC4AdviceSubjectClassID = 0x6A26D049;
+static constexpr uint32_t kSC4AdviceSubjectIID = 0x6A26D050;
 
 // A random ID, which must not be used by any other plugin
 static constexpr uint32_t kGuardDialogServiceID = 0x7B3E9AC0;
@@ -214,7 +227,7 @@ void GuardDialog::PostTakeover(const std::string& path, const std::string& mayor
 	takeoverMayor = mayor;
 }
 
-void GuardDialog::PostNeighborConnections(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text)
+void GuardDialog::PostNeighborConnections(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborAdvice& advice)
 {
 	std::lock_guard<std::mutex> lock(inboxMutex);
 
@@ -222,9 +235,14 @@ void GuardDialog::PostNeighborConnections(const std::string& path, int32_t x, in
 	{
 		neighborConnectionTiles.clear();
 		neighborConnectionsText.clear();
+		neighborAdvices.clear();
 	}
 	neighborConnectionsPath = path;
-	neighborConnectionTiles.emplace_back(x, z);
+	if (std::find(neighborConnectionTiles.begin(), neighborConnectionTiles.end(), std::make_pair(x, z)) == neighborConnectionTiles.end())
+	{
+		neighborConnectionTiles.emplace_back(x, z);	// the launcher sends a message per advisor, so the same neighbour can come more than once
+	}
+	neighborAdvices.push_back(advice);
 	neighborConnectionsTitle = title;
 	if (!text.empty())
 	{
@@ -364,6 +382,7 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	std::vector<std::pair<int32_t, int32_t>> newNeighborConnectionTiles;
 	std::string newNeighborConnectionsTitle;
 	std::string newNeighborConnectionsText;
+	std::vector<Bridge::NeighborAdvice> newNeighborAdvices;
 	{
 		std::lock_guard<std::mutex> lock(inboxMutex);
 		warning.swap(pendingWarning);
@@ -373,6 +392,7 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 		newNeighborConnectionTiles.swap(neighborConnectionTiles);
 		newNeighborConnectionsTitle.swap(neighborConnectionsTitle);
 		newNeighborConnectionsText.swap(neighborConnectionsText);
+		newNeighborAdvices.swap(neighborAdvices);
 	}
 
 	if (!newTakeoverPath.empty())
@@ -382,7 +402,7 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 
 	if (!newNeighborConnectionTiles.empty())
 	{
-		BuildNeighborConnections(newNeighborConnectionsPath, newNeighborConnectionTiles, newNeighborConnectionsTitle, newNeighborConnectionsText);
+		BuildNeighborConnections(newNeighborConnectionsPath, newNeighborConnectionTiles, newNeighborConnectionsTitle, newNeighborConnectionsText, newNeighborAdvices);
 	}
 
 	// The game's own prompt just after the city opens comes first, since it's modal and in front: the warning waits for
@@ -889,7 +909,7 @@ void GuardDialog::TakeOver(const std::string& path, const std::string& mayor)
 // savegame while the city is open, the neighbour is reloaded from it, then the game is sent the message Reconcile Edges sends
 // when it's done (city-changed, third value set), which builds the open city's end of every connection its neighbours have to
 // it, the same way as on load. The terrain changes are Reconcile Edges' own and come before that message, so they aren't made.
-void GuardDialog::BuildNeighborConnections(const std::string& path, const std::vector<std::pair<int32_t, int32_t>>& tiles, const std::string& title, const std::string& text)
+void GuardDialog::BuildNeighborConnections(const std::string& path, const std::vector<std::pair<int32_t, int32_t>>& tiles, const std::string& title, const std::string& text, const std::vector<Bridge::NeighborAdvice>& advices)
 {
 	if (!IsOpenCity(path))
 	{
@@ -934,11 +954,69 @@ void GuardDialog::BuildNeighborConnections(const std::string& path, const std::v
 
 	Log::Line("Built the open city's end of its neighbours' connections");
 
-	// Tell the player, like the game's own notices
-	if (!text.empty())
+	// The advisors tell the player, like the game's own advice, or a notice does if they can't
+	bool advised = !advices.empty();
+	for (const Bridge::NeighborAdvice& advice : advices)
+	{
+		if (!ShowNeighborAdvice(advice))
+		{
+			advised = false;
+		}
+	}
+	if (!advised && !text.empty())
 	{
 		PostAlert(title, text);
 	}
+}
+
+// Has the advisor for a neighbour's new connections (transportation, or utilities for power and water) tell the player, with a link
+// that jumps to where one of them comes in and one to the neighbour deals. The advice script shows it when the DLL pushes its event,
+// and fills in the names from the globals set here. Returns false if it couldn't be shown, eg. with an old launcher.
+bool GuardDialog::ShowNeighborAdvice(const Bridge::NeighborAdvice& advice)
+{
+	uint32_t eventID = 0;
+	if (advice.advisor == "transportation")
+	{
+		eventID = kNeighborConnectionTransportationEvent;
+	}
+	else if (advice.advisor == "power")
+	{
+		eventID = kNeighborConnectionPowerEvent;
+	}
+	else if (advice.advisor == "water")
+	{
+		eventID = kNeighborConnectionWaterEvent;
+	}
+	else
+	{
+		return false;
+	}
+
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp->GetCity();
+	cISC4AdvisorSystem* pAdvisorSystem = pCity->GetAdvisorSystem();
+	if (!pAdvisorSystem)
+	{
+		return false;
+	}
+
+	cRZBaseString mayor(advice.mayor);
+	cRZBaseString city(advice.city);
+	cRZBaseString networks(advice.networks);
+	pAdvisorSystem->SetGlobalValue("sc4mp_neighbor_mayor", &mayor);
+	pAdvisorSystem->SetGlobalValue("sc4mp_neighbor_city", &city);
+	pAdvisorSystem->SetGlobalValue("sc4mp_neighbor_networks", &networks);
+
+	// The middle of the cell, in the game's world coordinates (16 m per cell)
+	cRZAutoRefCount<cISC4AdviceSubject> pSubject;
+	if (RZGetCOMDllDirector()->GZCOM()->GetClassObject(kSC4AdviceSubjectClassID, kSC4AdviceSubjectIID, pSubject.AsPPVoid()))
+	{
+		pSubject->SetLocation(advice.cellX * 16.0f + 8.0f, advice.cellZ * 16.0f + 8.0f);
+	}
+
+	bool pushed = pAdvisorSystem->PushEvent(static_cast<int32_t>(eventID), pSubject);
+	Log::Line("Pushed the " + advice.advisor + " advice for " + advice.networks + " from " + advice.city + ": " + std::to_string(pushed));
+	return pushed;
 }
 
 // Whether the city saved at `path` is the one open in game

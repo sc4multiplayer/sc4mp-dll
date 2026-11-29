@@ -440,7 +440,14 @@ void Bridge::HandleLine(const std::string& line)
 
 		if (neighborConnectionsHandler)
 		{
-			neighborConnectionsHandler(message["path"], std::atoi(message["x"].c_str()), std::atoi(message["z"].c_str()), message["title"], message["text"]);
+			NeighborAdvice advice;
+			advice.advisor = message["advisor"];
+			advice.mayor = message["mayor"];
+			advice.city = message["city"];
+			advice.networks = message["networks"];
+			advice.cellX = std::atoi(message["cell_x"].c_str());
+			advice.cellZ = std::atoi(message["cell_z"].c_str());
+			neighborConnectionsHandler(message["path"], std::atoi(message["x"].c_str()), std::atoi(message["z"].c_str()), message["title"], message["text"], advice);
 		}
 	}
 	else

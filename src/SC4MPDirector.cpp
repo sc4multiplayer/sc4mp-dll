@@ -119,9 +119,9 @@ public:
 		bridge.SetAlertHandler([this](const std::string& title, const std::string& text) { guard.PostAlert(title, text); });
 		bridge.SetClaimHandler([this](bool reset, const std::string& owner, const std::string& city, const std::string& path) { guard.PostClaim(reset, owner, city, path); });
 		bridge.SetTakeoverHandler([this](const std::string& path, const std::string& mayor) { guard.PostTakeover(path, mayor); });
-		bridge.SetNeighborConnectionsHandler([this](const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text)
+		bridge.SetNeighborConnectionsHandler([this](const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborAdvice& advice)
 		{
-			guard.PostNeighborConnections(path, x, z, title, text);
+			guard.PostNeighborConnections(path, x, z, title, text, advice);
 			if (!text.empty())
 			{
 				chat.Post(text, false);

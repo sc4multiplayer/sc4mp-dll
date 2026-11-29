@@ -1,4 +1,4 @@
-"""Packs the SC4MP UI scripts in `ui` and their images in `ui/images` into `sc4mp-dll-ui.dat`, which goes in the Plugins folder with `sc4mp.dll`.
+"""Packs the SC4MP UI scripts in `ui`, their images in `ui/images` and the advice script into `sc4mp-dll-ui.dat`, which goes in the Plugins folder with `sc4mp.dll`.
 
 The game reads UI scripts (type 0) from any DBPF file in Plugins, so the DLL can create windows from them by group and instance (see `ChatPanel.cpp`). The files are stored uncompressed, which SimCity 4 reads fine.
 The scripts use the images as `image={46a006b0,<instance>}`, like the game's own UI images and the launcher's `sc4mp-ui.dat`. The images are drawn by `make-ui-images.py`.
@@ -43,6 +43,15 @@ IMAGE_FILES = {
 IMAGE_TYPE = 0x856DDBAC
 IMAGE_GROUP = 0x46A006B0
 
+# File name in `ui` -> instance. They're Lua scripts in the game's advice group, which the game runs when it starts if they begin
+# with a package signature. The instance is random, so it doesn't clash with the game's or other plugins' scripts.
+LUA_FILES = {
+	"NeighborAdvice.lua": 0x77044A79,
+}
+
+LUA_TYPE = 0xCA63E2A3
+LUA_GROUP = 0x4A5E8EF6
+
 
 def make_dbpf(entries):
 	"""Returns a DBPF 1.0 file with index version 7.0, like the ones UIEditor and the Reader write. `entries` is a list of (type, group, instance, data)."""
@@ -75,6 +84,10 @@ def main():
 
 	for name, instance in IMAGE_FILES.items():
 		entries.append((IMAGE_TYPE, IMAGE_GROUP, instance, (root / "ui" / "images" / name).read_bytes()))
+
+	for name, instance in LUA_FILES.items():
+		text = (root / "ui" / name).read_text(encoding="utf-8").replace("\r\n", "\n").replace("\n", "\r\n")
+		entries.append((LUA_TYPE, LUA_GROUP, instance, text.encode("utf-8")))
 
 	output.write_bytes(make_dbpf(entries))
 	print(f"Wrote {output}")

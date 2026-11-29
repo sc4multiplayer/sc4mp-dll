@@ -1,4 +1,5 @@
 #pragma once
+#include "Bridge.h"
 #include "cIGZWinProc.h"
 #include "cRZBaseSystemService.h"
 
@@ -44,8 +45,8 @@ public:
 
 	// Builds the open city's end of the connections its neighbour at tile `x`, `z` has to it, on the next frame, if the city
 	// saved at `path` is still the open one, when the launcher says that neighbour's savegame changed with new connections to
-	// it. Safe to call from any thread.
-	void PostNeighborConnections(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text);
+	// it. Then the advisor in `advice` tells the player, or, without one, a notice does. Safe to call from any thread.
+	void PostNeighborConnections(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborAdvice& advice);
 
 	// Shows the warning right away if the city saved at `path`, which just opened, is in the launcher's list, so it
 	// comes before the game's own prompts (eg. to reconcile the edges). Called on the game thread.
@@ -84,7 +85,8 @@ private:
 
 	void Show(const Warning& warning);
 	void TakeOver(const std::string& path, const std::string& mayor);
-	void BuildNeighborConnections(const std::string& path, const std::vector<std::pair<int32_t, int32_t>>& tiles, const std::string& title, const std::string& text);
+	void BuildNeighborConnections(const std::string& path, const std::vector<std::pair<int32_t, int32_t>>& tiles, const std::string& title, const std::string& text, const std::vector<Bridge::NeighborAdvice>& advices);
+	bool ShowNeighborAdvice(const Bridge::NeighborAdvice& advice);
 	void Close();
 	bool Click(uint32_t buttonID);
 	void StartDragging(int32_t x, int32_t y);
@@ -119,6 +121,7 @@ private:
 	std::vector<std::pair<int32_t, int32_t>> neighborConnectionTiles;
 	std::string neighborConnectionsTitle;	// the notice shown once they're built
 	std::string neighborConnectionsText;
+	std::vector<Bridge::NeighborAdvice> neighborAdvices;	// what the advisors say once they're built
 
 	std::string renamedPath;	// the open city's savegame, if its mayor name was set, so it's set once per open
 

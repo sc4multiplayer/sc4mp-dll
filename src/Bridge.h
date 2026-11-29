@@ -62,9 +62,21 @@ public:
 	using TakeoverHandler = std::function<void(const std::string& path, const std::string& mayor)>;
 	void SetTakeoverHandler(TakeoverHandler handler);
 
+	// What an advisor says about a neighbour's new connections to the open city, eg. that Ann of Alpha built a road up to it
+	struct NeighborAdvice
+	{
+		std::string advisor;	// "transportation", "power" or "water"; empty from launchers that don't send advice
+		std::string mayor;
+		std::string city;
+		std::string networks;	// eg. "a road", or "2 roads and an avenue"
+		int32_t cellX = 0;	// the open city's cell where one of them comes in
+		int32_t cellZ = 0;
+	};
+
 	// The launcher replaced the savegame of the open city's neighbour at tile `x`, `z`, which has new connections to it.
-	// `text` is a line for the chat panel, eg. "Alpha (Ann) connected a road to your city."
-	using NeighborConnectionsHandler = std::function<void(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text)>;
+	// `text` is a line for the chat panel, eg. "Mayor Ann of Alpha has connected a road to your city.", which may be empty when
+	// the launcher sends the neighbour's connections in several messages, one per advisor.
+	using NeighborConnectionsHandler = std::function<void(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const NeighborAdvice& advice)>;
 	void SetNeighborConnectionsHandler(NeighborConnectionsHandler handler);
 
 	// Called on the bridge thread when the launcher can't be reached after it was connected (eg. it was closed), once until it
