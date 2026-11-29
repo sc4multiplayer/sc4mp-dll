@@ -6,6 +6,7 @@
 
 #include "cGZMessage.h"
 #include "cGZPersistResourceKey.h"
+#include "cIGZCOM.h"
 #include "cIGZFrameWork.h"
 #include "cIGZWin.h"
 #include "cIGZWinMgr.h"
