@@ -55,6 +55,9 @@ public:
 	// city saved at `path` is still the open one. Then the utilities advisor tells the player. Safe to call from any thread.
 	void PostNeighborDeals(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborDeals& deals);
 
+	// Cancels the deals the last new deal advice was about (its Decline link). Called on the game thread.
+	void DeclineNeighborDeals();
+
 	// Shows the warning right away if the city saved at `path`, which just opened, is in the launcher's list, so it
 	// comes before the game's own prompts (eg. to reconcile the edges). Called on the game thread.
 	void CityOpened(const std::string& path);
@@ -108,6 +111,7 @@ private:
 	};
 	void ApplyNeighborDeals(const PendingDeals& pending);
 	void ShiftDealDates(cISC4City* pCity, cISC4NeighborDeal* pDeal);
+	void RegisterAdviceCommands();
 	void Close();
 	bool Click(uint32_t buttonID);
 	void StartDragging(int32_t x, int32_t y);
@@ -145,6 +149,10 @@ private:
 	std::vector<Bridge::NeighborAdvice> neighborAdvices;	// what the advisors say once they're built
 	std::vector<PendingDeals> neighborDeals;	// neighbours' new and cancelled deals, until the next frame
 	std::map<std::string, ULONGLONG> lastAdviceTimes;	// when each kind of advice was last shown
+	std::vector<int32_t> declinableDeals;	// the deals the last new deal advice was about, and the neighbour they're with
+	int32_t declinableDealsX = 0;
+	int32_t declinableDealsZ = 0;
+	void* registeredAdvisorSystem = nullptr;	// the advisor system the advice script's command was added to
 
 	std::string renamedPath;	// the open city's savegame, if its mayor name was set, so it's set once per open
 

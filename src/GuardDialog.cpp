@@ -15,6 +15,7 @@
 #include "cISC4App.h"
 #include "cISC4City.h"
 #include "cISCLua.h"
+#include "SCLuaUtil.h"
 #include "cISC4Simulator.h"
 #include "cIGZDate.h"
 #include "NeighborDeals.h"
@@ -131,9 +132,23 @@ static std::vector<std::wstring> WrapToWidth(const std::wstring& text, int32_t w
 	return lines;
 }
 
+// The guard dialog, for the advice script's command, which the game calls without one
+static GuardDialog* spGuardDialog = nullptr;
+
+// game.sc4mp_decline_deals(), which the new deal advice's Decline link runs
+static int32_t DeclineNeighborDealsCommand(lua_State* pState)
+{
+	if (spGuardDialog)
+	{
+		spGuardDialog->DeclineNeighborDeals();
+	}
+	return 0;
+}
+
 GuardDialog::GuardDialog()
 	: cRZBaseSystemService(kGuardDialogServiceID, 0)
 {
+	spGuardDialog = this;
 }
 
 void GuardDialog::Start(ParentFunction parent)
@@ -1193,6 +1208,12 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 	bool advised = true;
 	if (!deals.added.empty())
 	{
+		// The deals the advice's Decline link cancels
+		declinableDealsX = pending.x;
+		declinableDealsZ = pending.z;
+		declinableDeals = deals.added;
+		RegisterAdviceCommands();
+
 		std::vector<std::pair<std::string, std::string>> globals;
 		globals.emplace_back("sc4mp_neighbor_mayor", deals.mayor);
 		globals.emplace_back("sc4mp_neighbor_city", deals.city);
@@ -1211,6 +1232,61 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 	{
 		PostAlert(pending.title, pending.text);
 	}
+}
+
+// Adds the advice script's command for declining deals to the open city's advisor system, once per city
+void GuardDialog::RegisterAdviceCommands()
+{
+	cISC4AppPtr pApp;
+	cISC4AdvisorSystem* pAdvisorSystem = pApp->GetCity()->GetAdvisorSystem();
+	if (!pAdvisorSystem || pAdvisorSystem == registeredAdvisorSystem)
+	{
+		return;
+	}
+
+	SCLuaUtil::RegisterLuaFunctionStatus status = SCLuaUtil::RegisterLuaFunction(pAdvisorSystem, "game", "sc4mp_decline_deals", DeclineNeighborDealsCommand);
+	Log::Line("Registered game.sc4mp_decline_deals: " + std::to_string(static_cast<int32_t>(status)));
+	if (status == SCLuaUtil::RegisterLuaFunctionStatus::Ok)
+	{
+		registeredAdvisorSystem = pAdvisorSystem;
+	}
+}
+
+// Cancels the deals the last new deal advice was about, when the player clicks its Decline link. It's an ordinary cancellation, so it's
+// final when the city is saved, and the other mayor hears about it then.
+void GuardDialog::DeclineNeighborDeals()
+{
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp->GetCity();
+	if (!pCity)
+	{
+		return;
+	}
+	cISC4NeighborsSimulator* pSimulator = reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());
+	if (!pSimulator)
+	{
+		return;
+	}
+
+	int32_t cancelled = 0;
+	{
+		SC4List<cISC4NeighborDeal*> cityDeals;
+		pSimulator->FindDealsAll(cityDeals);
+		cityDeals.ForEach([&](cISC4NeighborDeal*& pDeal)
+		{
+			int32_t otherX = 0;
+			int32_t otherZ = 0;
+			pDeal->GetRegionCellOnOtherSideOfConnection(otherX, otherZ);
+			if (otherX == declinableDealsX && otherZ == declinableDealsZ && std::find(declinableDeals.begin(), declinableDeals.end(), pDeal->GetType()) != declinableDeals.end())
+			{
+				pDeal->Cancel();
+				cancelled++;
+			}
+		});
+	}
+	pSimulator->MarkDealsDirty();
+	declinableDeals.clear();
+	Log::Line("Declined " + std::to_string(cancelled) + " deals with the neighbour at " + std::to_string(declinableDealsX) + ", " + std::to_string(declinableDealsZ));
 }
 
 // Moves a copied deal's dates by the days between the neighbour's game and this one, as the game does when the city loads, since

@@ -14,6 +14,8 @@
 --    sc4mp_neighbor_deals_added              -- eg. "sell us power", from the neighbour's side
 --    sc4mp_neighbor_deals_removed            -- eg. "buy power from them", from the city's side
 --
+-- The DLL also adds game.sc4mp_decline_deals(), which cancels the deals the last new deal advice was about.
+--
 -- The event IDs must match the DLL's (GuardDialog.cpp). The texts are also in the game's text database (as `text@<id>`), which
 -- `tools/make-ui-dat.py` writes from this file, since the game shows an error for text that isn't in it.
 
@@ -80,7 +82,7 @@ a.trigger = "1"
 a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
 a.frequency = 1
 a.title = [[text@82057dc4 #s@sc4mp_neighbor_city# Strikes a Deal with #city#]]
-a.message = [[text@9f64844f Mayor, #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has signed on to #s@sc4mp_neighbor_deals_added#. A friendly handshake goes a long way! The terms are in the <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">neighbor deals</a>, and if they don't suit us, you can cancel it there.]]
+a.message = [[text@9f64844f Mayor, #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has signed on to #s@sc4mp_neighbor_deals_added#. A friendly handshake goes a long way! The terms are in the <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">neighbor deals</a>. Shall we <a href="#link_id#game.retire_advice()">accept</a> them, or <a href="#link_id#game.sc4mp_decline_deals();game.retire_advice()">decline</a>?]]
 a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
 a.mood = advice_moods.GREAT_JOB
 
