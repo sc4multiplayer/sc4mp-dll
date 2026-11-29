@@ -1016,11 +1016,11 @@ bool GuardDialog::ShowNeighborAdvice(const Bridge::NeighborAdvice& advice)
 	pLua->PushString(advice.networks.c_str());
 	pLua->SetGlobal(networksGlobal.c_str());
 
-	// The middle of the cell, in the game's world coordinates (16 m per cell)
+	// The middle of the cell (the game's own subjects are in cells, not meters)
 	cRZAutoRefCount<cISC4AdviceSubject> pSubject;
 	if (RZGetCOMDllDirector()->GZCOM()->GetClassObject(kSC4AdviceSubjectClassID, kSC4AdviceSubjectIID, pSubject.AsPPVoid()))
 	{
-		pSubject->SetLocation(advice.cellX * 16.0f + 8.0f, advice.cellZ * 16.0f + 8.0f);
+		pSubject->SetLocation(advice.cellX + 0.5f, advice.cellZ + 0.5f);
 	}
 
 	bool pushed = pAdvisorSystem->PushEvent(static_cast<int32_t>(eventID), pSubject);
