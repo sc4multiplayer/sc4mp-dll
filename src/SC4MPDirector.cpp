@@ -18,9 +18,11 @@
 #include "cISC4Region.h"
 #include "cRZBaseString.h"
 #include "cRZMessage2COMDirector.h"
+#include "cRZMessage2Standard.h"
 #include "GZServPtrs.h"
 #include "SC4String.h"
 
+#include <cstdlib>
 #include <string>
 
 static constexpr uint32_t kSC4MessagePostCityInit = 0x26D31EC1;
@@ -40,6 +42,10 @@ static constexpr uint32_t kGZWin_SC4WinRegionScreen = 0xEA659793;
 // Random IDs for our cheat codes, which must not be used by any other plugin
 static constexpr uint32_t kCheatSay = 0x7B3E9A52;
 static constexpr uint32_t kCheatSC4MP = 0x7B3E9A53;
+static constexpr uint32_t kCheatReconcile = 0x7B3E9A54;	// experiment (#65)
+
+// Sent by Reconcile Edges when it's done (per a decompilation of the Mac build). With the third value set, the open city takes its end of every connection its neighbours have to it
+static constexpr uint32_t kSC4MessageRegionalCityChanged = 0xCA63D517;
 
 // This must be unique for every plugin. Generate a 32-bit random number and use it.
 // DO NOT REUSE DIRECTOR IDS EVER.
@@ -317,13 +323,14 @@ private:
 		pCheatMgr->AddNotification2(this, 0);
 		pCheatMgr->RegisterCheatCode(kCheatSay, cRZBaseString("say"));
 		pCheatMgr->RegisterCheatCode(kCheatSC4MP, cRZBaseString("sc4mp"));
+		pCheatMgr->RegisterCheatCode(kCheatReconcile, cRZBaseString("sc4mpreconcile"));
 
 		Log::Line("Registered the cheat codes \"say\" and \"sc4mp\"");
 	}
 
 	void CheatIssued(uint32_t cheatID, cIGZString* pCheatText)
 	{
-		if (cheatID != kCheatSay && cheatID != kCheatSC4MP)
+		if (cheatID != kCheatSay && cheatID != kCheatSC4MP && cheatID != kCheatReconcile)
 		{
 			return;	// another plugin's or the game's cheat
 		}
@@ -336,6 +343,12 @@ private:
 		}
 
 		std::string arguments = GetArguments(line);
+
+		if (cheatID == kCheatReconcile)
+		{
+			SendRegionalCityChanged(arguments);
+			return;
+		}
 
 		if (cheatID == kCheatSay)
 		{
@@ -358,6 +371,50 @@ private:
 				SendCommand(arguments);
 			}
 		}
+	}
+
+	// Experiment (#65): sends the message Reconcile Edges sends when it's done, with the values typed after the cheat code (default 0 1 1)
+	void SendRegionalCityChanged(const std::string& arguments)
+	{
+		intptr_t data[3] = { 0, 1, 1 };
+		size_t position = 0;
+		for (int i = 0; i < 3 && position < arguments.size(); i++)
+		{
+			size_t end = arguments.find(' ', position);
+			if (end == std::string::npos)
+			{
+				end = arguments.size();
+			}
+			data[i] = static_cast<intptr_t>(std::strtol(arguments.substr(position, end - position).c_str(), nullptr, 10));
+			position = arguments.find_first_not_of(' ', end);
+			if (position == std::string::npos)
+			{
+				break;
+			}
+		}
+
+		cIGZMessageServer2Ptr pMsgServ;
+		if (!pMsgServ)
+		{
+			Log::Line("Unable to get the message server");
+			return;
+		}
+
+		cRZMessage2Standard message;
+		message.SetType(kSC4MessageRegionalCityChanged);
+		message.SetData1(data[0]);
+		message.SetData2(data[1]);
+		message.SetData3(data[2]);
+		message.AddRef();	// it's on the stack, so it must never be released to zero
+		bool sent = pMsgServ->MessageSend(static_cast<cIGZMessage2Standard*>(&message));	// the game reads it as a cIGZMessage2Standard
+
+		std::string text = "Sent 0xCA63D517 (" + std::to_string(data[0]) + ", " + std::to_string(data[1]) + ", " + std::to_string(data[2]) + ")";
+		if (!sent)
+		{
+			text += ", but the message server refused it";
+		}
+		Log::Line(text);
+		chat.Post(text, false);
 	}
 
 	void SendChat(const std::string& text)
