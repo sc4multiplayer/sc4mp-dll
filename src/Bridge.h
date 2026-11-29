@@ -64,7 +64,7 @@ public:
 
 	// The launcher replaced the savegame of the open city's neighbour at tile `x`, `z`, which has new connections to it.
 	// `text` is a line for the chat panel, eg. "Alpha (Ann) connected a road to your city."
-	using NeighborConnectionsHandler = std::function<void(const std::string& path, int32_t x, int32_t z, const std::string& text)>;
+	using NeighborConnectionsHandler = std::function<void(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text)>;
 	void SetNeighborConnectionsHandler(NeighborConnectionsHandler handler);
 
 	// Called on the bridge thread when the launcher can't be reached after it was connected (eg. it was closed), once until it

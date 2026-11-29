@@ -214,16 +214,26 @@ void GuardDialog::PostTakeover(const std::string& path, const std::string& mayor
 	takeoverMayor = mayor;
 }
 
-void GuardDialog::PostNeighborConnections(const std::string& path, int32_t x, int32_t z)
+void GuardDialog::PostNeighborConnections(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text)
 {
 	std::lock_guard<std::mutex> lock(inboxMutex);
 
 	if (path != neighborConnectionsPath)
 	{
 		neighborConnectionTiles.clear();
+		neighborConnectionsText.clear();
 	}
 	neighborConnectionsPath = path;
 	neighborConnectionTiles.emplace_back(x, z);
+	neighborConnectionsTitle = title;
+	if (!text.empty())
+	{
+		if (!neighborConnectionsText.empty())
+		{
+			neighborConnectionsText += "\n\n";
+		}
+		neighborConnectionsText += text;	// several neighbours in the same frame get one notice
+	}
 }
 
 void GuardDialog::CityOpened(const std::string& path)
@@ -352,6 +362,8 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	std::string newTakeoverMayor;
 	std::string newNeighborConnectionsPath;
 	std::vector<std::pair<int32_t, int32_t>> newNeighborConnectionTiles;
+	std::string newNeighborConnectionsTitle;
+	std::string newNeighborConnectionsText;
 	{
 		std::lock_guard<std::mutex> lock(inboxMutex);
 		warning.swap(pendingWarning);
@@ -359,6 +371,8 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 		newTakeoverMayor.swap(takeoverMayor);
 		newNeighborConnectionsPath.swap(neighborConnectionsPath);
 		newNeighborConnectionTiles.swap(neighborConnectionTiles);
+		newNeighborConnectionsTitle.swap(neighborConnectionsTitle);
+		newNeighborConnectionsText.swap(neighborConnectionsText);
 	}
 
 	if (!newTakeoverPath.empty())
@@ -368,7 +382,7 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 
 	if (!newNeighborConnectionTiles.empty())
 	{
-		BuildNeighborConnections(newNeighborConnectionsPath, newNeighborConnectionTiles);
+		BuildNeighborConnections(newNeighborConnectionsPath, newNeighborConnectionTiles, newNeighborConnectionsTitle, newNeighborConnectionsText);
 	}
 
 	// The game's own prompt just after the city opens comes first, since it's modal and in front: the warning waits for
@@ -875,7 +889,7 @@ void GuardDialog::TakeOver(const std::string& path, const std::string& mayor)
 // savegame while the city is open, the neighbour is reloaded from it, then the game is sent the message Reconcile Edges sends
 // when it's done (city-changed, third value set), which builds the open city's end of every connection its neighbours have to
 // it, the same way as on load. The terrain changes are Reconcile Edges' own and come before that message, so they aren't made.
-void GuardDialog::BuildNeighborConnections(const std::string& path, const std::vector<std::pair<int32_t, int32_t>>& tiles)
+void GuardDialog::BuildNeighborConnections(const std::string& path, const std::vector<std::pair<int32_t, int32_t>>& tiles, const std::string& title, const std::string& text)
 {
 	if (!IsOpenCity(path))
 	{
@@ -901,10 +915,7 @@ void GuardDialog::BuildNeighborConnections(const std::string& path, const std::v
 			Log::Line("Unable to find the neighbour at " + std::to_string(tile.first) + ", " + std::to_string(tile.second));
 			continue;
 		}
-		if (!pRegion->ReloadCity(pNeighbor))
-		{
-			Log::Line("Unable to reload the neighbour at " + std::to_string(tile.first) + ", " + std::to_string(tile.second));
-		}
+		pRegion->ReloadCity(pNeighbor);	// returns nothing in the game, whatever the pinned header says
 	}
 
 	cIGZMessageServer2Ptr pMsgServ;
@@ -922,6 +933,12 @@ void GuardDialog::BuildNeighborConnections(const std::string& path, const std::v
 	pMsgServ->MessageSend(static_cast<cIGZMessage2Standard*>(&message));	// the game reads it as a cIGZMessage2Standard
 
 	Log::Line("Built the open city's end of its neighbours' connections");
+
+	// Tell the player, like the game's own notices
+	if (!text.empty())
+	{
+		PostAlert(title, text);
+	}
 }
 
 // Whether the city saved at `path` is the one open in game
