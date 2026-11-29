@@ -4,8 +4,6 @@
 #include <Windows.h>
 #include <DbgHelp.h>
 
-#pragma comment(lib, "dbghelp.lib")
-
 static LPTOP_LEVEL_EXCEPTION_FILTER sPreviousFilter = nullptr;
 
 static LONG WINAPI WriteCrashDump(EXCEPTION_POINTERS* pExceptionPointers)
@@ -24,7 +22,17 @@ static LONG WINAPI WriteCrashDump(EXCEPTION_POINTERS* pExceptionPointers)
 		exceptionInformation.ThreadId = GetCurrentThreadId();
 		exceptionInformation.ExceptionPointers = pExceptionPointers;
 		exceptionInformation.ClientPointers = FALSE;
-		MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file, MiniDumpWithIndirectlyReferencedMemory, &exceptionInformation, nullptr, nullptr);
+		// Loaded only now, since the DLL may only import what Windows 7 has in its allowlist
+		using MiniDumpWriteDumpFunction = BOOL(WINAPI*)(HANDLE, DWORD, HANDLE, MINIDUMP_TYPE, PMINIDUMP_EXCEPTION_INFORMATION, PMINIDUMP_USER_STREAM_INFORMATION, PMINIDUMP_CALLBACK_INFORMATION);
+		HMODULE dbghelp = LoadLibraryW(L"dbghelp.dll");
+		if (dbghelp)
+		{
+			MiniDumpWriteDumpFunction writeDump = reinterpret_cast<MiniDumpWriteDumpFunction>(GetProcAddress(dbghelp, "MiniDumpWriteDump"));
+			if (writeDump)
+			{
+				writeDump(GetCurrentProcess(), GetCurrentProcessId(), file, MiniDumpWithIndirectlyReferencedMemory, &exceptionInformation, nullptr, nullptr);
+			}
+		}
 		CloseHandle(file);
 	}
 
