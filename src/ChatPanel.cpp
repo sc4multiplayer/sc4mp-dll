@@ -47,12 +47,11 @@ static constexpr uint32_t kScrollbarID = 0x7B3E9A6B;
 static constexpr uint32_t kNewHintID = 0x7B3E9A6C;		// "N new below", while the player has scrolled up
 static constexpr uint32_t kNewHintTextID = 0x7B3E9A6D;
 
-// The minimized panel, a round button in the corner with the status ring, the globe and the unread count on it
-static constexpr uint32_t kChipID = 0x7B3E9AA0;	// the round button, under the status ring and the globe
+// The minimized panel, a round button in the corner with the speech bubble and the unread count on it
+static constexpr uint32_t kChipID = 0x7B3E9AA0;	// the round button, under the speech bubble
 static constexpr uint32_t kChipCountID = 0x7B3E9AA1;	// the unread count, on the red bubble
 static constexpr uint32_t kChipCountBubbleID = 0x7B3E9AA9;
-static constexpr uint32_t kChipGlobeID = 0x7B3E9AAA;	// the globe, a button too, so it's clickable and lights up
-static constexpr uint32_t kChipIconOffset = 0x10;	// each status ring on the chip has the ID of the title bar's icon plus this
+static constexpr uint32_t kChipBubbleID = 0x7B3E9AAA;	// the game's speech bubble, a button too, so it's clickable and lights up
 static constexpr int32_t kChipWidth = 56;	// the 50 pixel button, with room for the count bubble over its top right
 static constexpr int32_t kChipHeight = 56;
 static constexpr int32_t kTitleBandHeight = 34;	// the frame's title band, by which the panel is dragged
@@ -90,6 +89,7 @@ static constexpr uint8_t kResultColors[][3] = {
 	{ 206, 52, 52 },	// failed
 };
 static constexpr int kResultColorCount = static_cast<int>(std::size(kResultColors));
+static constexpr int kFailedResultColor = 1;	// in kResultColors
 static constexpr uint32_t kResultColorOffset = 0xC;
 static_assert(static_cast<uint32_t>(kNameColorCount) <= kResultColorOffset && kResultColorOffset + static_cast<uint32_t>(kResultColorCount) <= kNameLineStep, "a row's color windows overlap");
 
@@ -685,7 +685,7 @@ bool ChatPanel::Click(uint32_t buttonID)
 		ScrollToBottom();
 		return true;
 	case kChipID:
-	case kChipGlobeID:
+	case kChipBubbleID:
 		SetMinimized(false);
 		return true;
 	case kFieldID:
@@ -1522,9 +1522,15 @@ void ChatPanel::AddLine(const Notice& notice)
 		scrollRows = GetMaxScroll();
 	}
 
-	// Only other players' chat counts as new. Lines without a name (saves, joins, new cities, the message of the day)
-	// and the player's own messages are shown, but not counted.
-	if (!notice.history && minimized && chat && !notice.own)
+	// Only other players' chat and failures (in the failed save's red, eg. a save push that failed) count as new, so the
+	// chip asks the player to read what happened. Other lines without a name (saves, joins, new cities, the message of the
+	// day) and the player's own messages are shown, but not counted.
+	bool failed = false;
+	if (!chat && !notice.color.empty())
+	{
+		failed = FindNearestColor(notice.color, kResultColors, kResultColorCount) == kFailedResultColor;
+	}
+	if (!notice.history && minimized && ((chat && !notice.own) || failed))
 	{
 		unread++;
 	}
@@ -1663,7 +1669,7 @@ void ChatPanel::Layout()
 		SetChildVisible(id, !minimized);
 	}
 	SetChildVisible(kChipID, minimized);
-	SetChildVisible(kChipGlobeID, minimized);
+	SetChildVisible(kChipBubbleID, minimized);
 
 	// Shrunk too, so the empty part doesn't take clicks meant for the view under it
 	int32_t width = openWidth;
@@ -2013,7 +2019,7 @@ void ChatPanel::ShowChipTip()
 	}
 
 	SetTip(kChipID, tip);
-	SetTip(kChipGlobeID, tip);
+	SetTip(kChipBubbleID, tip);
 }
 
 // Where the chip goes in its view: home in the top right corner (the bottom right in the region view, where its top
@@ -2142,33 +2148,25 @@ void ChatPanel::AvoidCoveringWindows()
 	Layout();
 }
 
-// Shows the launcher's save status in the title bar, or on the chip when minimized
+// Shows the launcher's save status in the title bar, and in the chip's tooltip when minimized
 void ChatPanel::ShowStatus()
 {
 	const auto& [state, text] = status;
 
-	// The icon is shown in the title bar, or on the chip when minimized, and the text is its tooltip. An unknown state
+	// The icon is shown in the title bar, unless the panel is minimized, and the text is its tooltip. An unknown state
 	// from a newer launcher has no icon.
 	uint32_t shown = 0;
 	for (const auto& [iconState, id] : kStatusIcons)
 	{
-		if (state == iconState)
+		if (state == iconState && !minimized)
 		{
-			if (minimized)
-			{
-				shown = id + kChipIconOffset;
-			}
-			else
-			{
-				shown = id;
-			}
+			shown = id;
 			break;
 		}
 	}
 	for (const auto& [iconState, id] : kStatusIcons)
 	{
 		SetChildVisible(id, id == shown);
-		SetChildVisible(id + kChipIconOffset, id + kChipIconOffset == shown);
 	}
 
 	SetTip(kStatusTipID, text);

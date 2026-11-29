@@ -17,7 +17,7 @@ class cIGZWin;
 // A chat window in the city and region views. It shows the last lines the launcher sent, and the
 // player presses Enter (or clicks the send button) to type a message, Enter again to send it and Esc to cancel.
 // The title bar shows the server's name and the launcher's save status. The panel can be minimized to a round button
-// with a globe on it in the view's corner, which it starts as. The choice is kept while the game runs. The open panel can be dragged by its
+// with a speech bubble on it in the view's corner, which it starts as. The choice is kept while the game runs. The open panel can be dragged by its
 // title band and resized by its bottom corners, and its place and size are kept while the game runs too.
 //
 // The window is made by the game from the UI script in ui/ChatPanel.ui, so it looks like the game's own.
