@@ -281,6 +281,21 @@ void GuardDialog::PostNeighborConnections(const std::string& path, int32_t x, in
 	}
 }
 
+void GuardDialog::PostNeighborSaved(const std::string& path, int32_t x, int32_t z)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+
+	if (path != savedNeighborsPath)
+	{
+		savedNeighborTiles.clear();
+	}
+	savedNeighborsPath = path;
+	if (std::find(savedNeighborTiles.begin(), savedNeighborTiles.end(), std::make_pair(x, z)) == savedNeighborTiles.end())
+	{
+		savedNeighborTiles.emplace_back(x, z);
+	}
+}
+
 void GuardDialog::PostNeighborDeals(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborDeals& deals)
 {
 	std::lock_guard<std::mutex> lock(inboxMutex);
@@ -425,6 +440,8 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	std::string newNeighborConnectionsText;
 	std::vector<Bridge::NeighborAdvice> newNeighborAdvices;
 	std::vector<PendingDeals> newNeighborDeals;
+	std::string newSavedNeighborsPath;
+	std::vector<std::pair<int32_t, int32_t>> newSavedNeighborTiles;
 	{
 		std::lock_guard<std::mutex> lock(inboxMutex);
 		warning.swap(pendingWarning);
@@ -436,6 +453,8 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 		newNeighborConnectionsText.swap(neighborConnectionsText);
 		newNeighborAdvices.swap(neighborAdvices);
 		newNeighborDeals.swap(neighborDeals);
+		newSavedNeighborsPath.swap(savedNeighborsPath);
+		newSavedNeighborTiles.swap(savedNeighborTiles);
 	}
 
 	if (!newTakeoverPath.empty())
@@ -446,6 +465,27 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	if (!newNeighborConnectionTiles.empty())
 	{
 		BuildNeighborConnections(newNeighborConnectionsPath, newNeighborConnectionTiles, newNeighborConnectionsTitle, newNeighborConnectionsText, newNeighborAdvices);
+	}
+
+	// Neighbours whose savegames were replaced, so the open city sees what changed there, eg. a new power plant they could sell
+	// power from. New connections and deals reload them too, below.
+	if (!newSavedNeighborTiles.empty() && IsOpenCity(newSavedNeighborsPath))
+	{
+		cISC4AppPtr pApp;
+		cISC4City* pCity = pApp->GetCity();
+		if (pCity && pCity->GetEstablished())
+		{
+			for (const std::pair<int32_t, int32_t>& tile : newSavedNeighborTiles)
+			{
+				ReloadNeighbor(tile.first, tile.second);
+			}
+			cISC4NeighborsSimulator* pSimulator = reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());
+			if (pSimulator)
+			{
+				pSimulator->UpdateCommodityStats(pCity);	// what the city could buy or sell from its neighbours, as the game works out every month
+			}
+			Log::Line("Reloaded " + std::to_string(newSavedNeighborTiles.size()) + " cities saved by other mayors");
+		}
 	}
 
 	// After the connections, since a deal needs one

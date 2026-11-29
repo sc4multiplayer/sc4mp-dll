@@ -8,6 +8,7 @@
 // (as in newer gzcom-dll), so every one up to the last used must be declared, overloads included, in the same order.
 
 class cIGZDate;
+class cISC4City;
 class cISC4NeighborConnection;
 class cISC4Occupant;
 class cISC4RegionalCity;
@@ -169,4 +170,8 @@ public:
 	virtual void FindDeals(int32_t dealType, SC4List<cISC4NeighborDeal*>& deals) = 0;
 	virtual void FindDeals(int32_t dealType, cISC4RegionalCity* pCity, SC4List<cISC4NeighborDeal*>& deals) = 0;
 	virtual void MarkDealsDirty() = 0;
+
+	virtual int64_t GetTotalMonthlyNeighborDealIncome() = 0;
+	virtual int64_t GetTotalMonthlyNeighborDealExpense() = 0;
+	virtual void UpdateCommodityStats(cISC4City* pCity) = 0;
 };

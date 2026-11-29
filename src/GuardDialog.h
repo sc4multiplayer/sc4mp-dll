@@ -55,6 +55,11 @@ public:
 	// city saved at `path` is still the open one. Then the utilities advisor tells the player. Safe to call from any thread.
 	void PostNeighborDeals(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborDeals& deals);
 
+	// Reloads the city at tile `x`, `z` from its savegame on the next frame, if the city saved at `path` is still the open one, when the
+	// launcher replaced it, so the open city sees what changed there (eg. power to spare for a deal) without being loaded again. Safe to
+	// call from any thread.
+	void PostNeighborSaved(const std::string& path, int32_t x, int32_t z);
+
 	// Cancels the deals the last new deal advice was about (its Decline link). Called on the game thread.
 	void DeclineNeighborDeals();
 
@@ -148,6 +153,8 @@ private:
 	std::string neighborConnectionsText;
 	std::vector<Bridge::NeighborAdvice> neighborAdvices;	// what the advisors say once they're built
 	std::vector<PendingDeals> neighborDeals;	// neighbours' new and cancelled deals, until the next frame
+	std::string savedNeighborsPath;	// the open city, and the cities in its region whose savegames were replaced, until the next frame
+	std::vector<std::pair<int32_t, int32_t>> savedNeighborTiles;
 	std::map<std::string, ULONGLONG> lastAdviceTimes;	// when each kind of advice was last shown
 	std::vector<int32_t> declinableDeals;	// the deals the last new deal advice was about, and the neighbour they're with
 	int32_t declinableDealsX = 0;

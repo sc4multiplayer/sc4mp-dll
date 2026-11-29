@@ -146,6 +146,11 @@ void Bridge::SetNeighborDealsHandler(NeighborDealsHandler handler)
 	neighborDealsHandler = std::move(handler);
 }
 
+void Bridge::SetNeighborSavedHandler(NeighborSavedHandler handler)
+{
+	neighborSavedHandler = std::move(handler);
+}
+
 void Bridge::SetLostHandler(LostHandler handler)
 {
 	lostHandler = std::move(handler);
@@ -472,6 +477,14 @@ void Bridge::HandleLine(const std::string& line)
 			advice.cellZ = std::atoi(message["cell_z"].c_str());
 			advice.loaded = message["loaded"] == "true";
 			neighborConnectionsHandler(message["path"], std::atoi(message["x"].c_str()), std::atoi(message["z"].c_str()), message["title"], message["text"], advice);
+		}
+	}
+	else if (type == "neighbor_saved")
+	{
+		// A city in the open city's region was saved by its mayor and downloaded
+		if (neighborSavedHandler)
+		{
+			neighborSavedHandler(message["path"], std::atoi(message["x"].c_str()), std::atoi(message["z"].c_str()));
 		}
 	}
 	else if (type == "neighbor_deals")

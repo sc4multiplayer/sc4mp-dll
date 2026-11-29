@@ -100,6 +100,10 @@ public:
 	using NeighborDealsHandler = std::function<void(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const NeighborDeals& deals)>;
 	void SetNeighborDealsHandler(NeighborDealsHandler handler);
 
+	// The launcher replaced the savegame of a city at tile `x`, `z` in the open city's region (`path` is the open city's savegame)
+	using NeighborSavedHandler = std::function<void(const std::string& path, int32_t x, int32_t z)>;
+	void SetNeighborSavedHandler(NeighborSavedHandler handler);
+
 	// Called on the bridge thread when the launcher can't be reached after it was connected (eg. it was closed), once until it
 	// connects again. Set it before Start().
 	using LostHandler = std::function<void()>;
@@ -134,6 +138,7 @@ private:
 	TakeoverHandler takeoverHandler;
 	NeighborConnectionsHandler neighborConnectionsHandler;
 	NeighborDealsHandler neighborDealsHandler;
+	NeighborSavedHandler neighborSavedHandler;
 	AlertHandler alertHandler;
 	LostHandler lostHandler;
 
