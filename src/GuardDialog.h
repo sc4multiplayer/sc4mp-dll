@@ -75,6 +75,11 @@ public:
 	// Cancels the deals the last new deal advice was about (its Decline link). Called on the game thread.
 	void DeclineNeighborDeals();
 
+	// Calls `function`, and if it faults, logs it, tells the player that SC4MP skipped `what`, and returns false instead of letting
+	// the game crash. On the game thread only.
+	template <typename Function>
+	bool GuardedCall(const char* what, Function& function);
+
 	// Shows the warning right away if the city saved at `path`, which just opened, is in the launcher's list, so it
 	// comes before the game's own prompts (eg. to reconcile the edges). Called on the game thread.
 	void CityOpened(const std::string& path);
@@ -139,8 +144,6 @@ private:
 
 	static bool IsOpenCity(const std::string& path);
 
-	template <typename Function>
-	bool GuardedCall(const char* what, Function& function);
 	void ReloadSavedNeighbors(const std::vector<std::pair<int32_t, int32_t>>& tiles);
 	void RemoveNeighborConnections(const std::vector<Bridge::Connection>& connections);
 	// Whether tile `x`, `z` is in the city whose top left tile is `cityX`, `cityZ`, `size` tiles across. A deal has the tile of the
