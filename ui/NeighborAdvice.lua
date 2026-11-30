@@ -130,7 +130,7 @@ a.trigger = "game.ordinance_is_on(ordinance_ids.ORDINANCE_NUKEFREE)"
 a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
 a.frequency = 1
 a.title = [[text@3ca6f379 Nuclear Apocalypse in #s@sc4mp_meltdown_city#]]
-a.message = [[text@b3600675 Mayor, this is a catastrophe! Mayor #s@sc4mp_meltdown_mayor#'s nuclear power plant in #s@sc4mp_meltdown_city# has blown sky high, and the fallout is drifting our way as we speak. Thank goodness #city# is a Nuclear Free Zone, so at least we'll never be the ones glowing in the dark. Keep the windows shut and the kids indoors until the wind changes!]]
+a.message = [[text@b3600675 Mayor, this is a catastrophe! Mayor #s@sc4mp_meltdown_mayor#'s nuclear power plant in #s@sc4mp_meltdown_city# has blown sky high, and the fallout is drifting our way as we speak. Our air, our water, our children! Thank goodness #city# is already a Nuclear Free Zone.]]
 a.priority = tuning_constants.ADVICE_PRIORITY_URGENT
 a.mood = advice_moods.ALARM
 
