@@ -16,7 +16,7 @@
 #include "cISC4App.h"
 #include "cISC4City.h"
 #include "cISC4DisasterLayer.h"
-#include "cISC4DisasterManager.h"
+#include "cISC4DisasterInstance.h"
 #include "cISC4OrdinanceSimulator.h"
 #include "cISCLua.h"
 #include "SCLuaUtil.h"
@@ -38,6 +38,7 @@
 #include <iterator>
 #include <list>
 #include <map>
+#include <set>
 #include <vector>
 
 // Sent by Reconcile Edges when it's done (per a decompilation of the Mac build). With the third value set, the open city's regional city builds
@@ -59,8 +60,8 @@ static constexpr uint32_t kNeighborDealRemovedEvent = 0x53882D46;
 static constexpr uint32_t kNeighborMeltdownEvent = 0x66C28069;	// ui/NeighborAdvice.lua: a nuclear power plant exploded in another mayor's city
 static constexpr uint32_t kNeighborDisasterEvent = 0x36B25683;	// ui/NeighborAdvice.lua: a disaster started in another mayor's city in the region
 
-// The disasters that the other mayors hear about, and the IDs of their disaster managers (the advice scripts' disaster_ids). The game's
-// disaster events don't reach the advice scripts or a DLL for disasters the player starts, so the managers are watched instead.
+// The disasters that the other mayors hear about, by their IDs (the advice scripts' disaster_ids). The game's disaster events don't reach
+// the advice scripts or a DLL for disasters the player starts, so the disaster layer's disasters are watched instead (see `CheckDisasters`).
 struct Disaster
 {
 	const char* name;
@@ -76,7 +77,6 @@ static constexpr Disaster kDisasters[] = {
 	{ "robot", 0xCA9C3DA7 },
 	{ "riot", 0xCA380B06 },
 };
-static_assert(sizeof(kDisasters) / sizeof(kDisasters[0]) == GuardDialog::kDisasterCount, "A count for each disaster");
 static constexpr uint32_t kNuclearFreeZoneOrdinance = 0xE0D0722E;	// the game's Nuclear Free Zone ordinance (ordinance_ids.ORDINANCE_NUKEFREE in its advice scripts)
 
 // How long each kind of advice waits before it's shown again, so a neighbour saving again and again doesn't keep bringing up advisors
@@ -1668,8 +1668,8 @@ void GuardDialog::SetDisasterHandler(DisasterFunction handler)
 	disasterHandler = std::move(handler);
 }
 
-// Reports each disaster that started in the open city since the last frame: one of a kind more than before. The counts of the city
-// that was just opened are only noted, so a disaster already under way isn't reported again.
+// Reports each disaster that started in the open city since the last frame: one the disaster layer has a location for that it didn't
+// have before. The disasters of the city that was just opened are only noted, so one already under way isn't reported again.
 void GuardDialog::CheckDisasters()
 {
 	cISC4AppPtr pApp;
@@ -1682,25 +1682,44 @@ void GuardDialog::CheckDisasters()
 	if (!pLayer)
 	{
 		disasterCity = nullptr;
+		knownDisasters.clear();
 		return;
 	}
 
 	bool opened = pCity != disasterCity;
 	disasterCity = pCity;
-	for (size_t i = 0; i < kDisasterCount; i++)
+
+	// A disaster can have several locations (eg. a fire that spreads)
+	std::set<cISC4DisasterInstance*> disasters;
+	int32_t count = pLayer->GetDisasterLocationCount();
+	for (int32_t index = 0; index < count; index++)
 	{
-		int32_t count = 0;
-		cISC4DisasterManager* pManager = pLayer->GetDisasterManager(kDisasters[i].id);
-		if (pManager)
+		cISC4DisasterInstance* pDisaster = nullptr;
+		int x = 0;
+		int z = 0;
+		if (pLayer->GetDisasterLocationByIndex(index, &pDisaster, x, z) && pDisaster)
 		{
-			count = pManager->GetActiveInstanceCount();
+			disasters.insert(pDisaster);
 		}
-		if (!opened && count > disasterCounts[i])
-		{
-			ReportDisaster(kDisasters[i].name);
-		}
-		disasterCounts[i] = count;
 	}
+
+	for (cISC4DisasterInstance* pDisaster : disasters)
+	{
+		if (opened || knownDisasters.count(pDisaster))
+		{
+			continue;
+		}
+
+		uint32_t id = pDisaster->GetID();
+		for (const Disaster& disaster : kDisasters)
+		{
+			if (disaster.id == id)
+			{
+				ReportDisaster(disaster.name);
+			}
+		}
+	}
+	knownDisasters.swap(disasters);
 }
 
 void GuardDialog::ReportDisaster(const std::string& disaster)

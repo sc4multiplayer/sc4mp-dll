@@ -8,6 +8,7 @@
 #include <map>
 #include <deque>
 #include <mutex>
+#include <set>
 #include <utility>
 #include <vector>
 #include <optional>
@@ -16,6 +17,7 @@
 
 class cIGZWin;
 class cISC4City;
+class cISC4DisasterInstance;
 class cISC4NeighborDeal;
 
 // A warning shown when the player opens a city that belongs to another mayor, so they know before playing that their
@@ -49,8 +51,6 @@ public:
 
 	// Called on the game thread when a disaster starts in the open city (see `CheckDisasters`)
 	void SetDisasterHandler(DisasterFunction handler);
-
-	static constexpr size_t kDisasterCount = 8;	// the disasters the other mayors hear about (kDisasters in GuardDialog.cpp)
 
 	void Stop();
 
@@ -209,7 +209,7 @@ private:
 	std::vector<PendingDeals> neighborDeals;	// neighbours' new and cancelled deals, until the next frame
 	std::vector<std::pair<std::string, std::string>> neighborMeltdowns;	// the mayor and city of each nuclear meltdown elsewhere, until the next frame
 	cISC4City* disasterCity = nullptr;	// the city whose disasters are counted, to tell when another one opens
-	int32_t disasterCounts[kDisasterCount] = {};	// how many of each disaster were under way in it at the last frame
+	std::set<cISC4DisasterInstance*> knownDisasters;	// the disasters under way in it at the last frame
 	std::vector<std::vector<std::string>> neighborDisasters;	// the mayor, city, disaster and its name of each disaster elsewhere, until the next frame
 	std::string savedNeighborsPath;	// the open city, and the cities in its region whose savegames were replaced, until the next frame
 	std::vector<std::pair<int32_t, int32_t>> savedNeighborTiles;
