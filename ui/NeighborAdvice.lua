@@ -16,8 +16,9 @@
 --    sc4mp_meltdown_mayor                    -- the mayor whose nuclear power plant exploded, eg. "Ann"
 --    sc4mp_meltdown_city                     -- their city, eg. "Alpha"
 --
--- The DLL also adds game.sc4mp_decline_deals(), which cancels the deals the last new deal advice was about, and
--- game.sc4mp_nuclear_free_zone(), which enacts the Nuclear Free Zone ordinance.
+-- The DLL also adds game.sc4mp_decline_deals(), which cancels the deals the last new deal advice was about,
+-- game.sc4mp_nuclear_free_zone(), which enacts the Nuclear Free Zone ordinance, and game.sc4mp_report_meltdown(), which tells the
+-- launcher a nuclear power plant exploded in the city.
 --
 -- The event IDs must match the DLL's (GuardDialog.cpp). The texts are also in the game's text database (as `text@<id>`), which
 -- `tools/make-ui-dat.py` writes from this file, since the game shows an error for text that isn't in it.
@@ -120,4 +121,16 @@ a.message = [[text@756b5d16 Mayor, this is a catastrophe! Mayor #s@sc4mp_meltdow
 
 <a href="#link_id#game.sc4mp_nuclear_free_zone();game.retire_advice()">Declare a Nuclear Free Zone</a>]]
 a.priority = tuning_constants.ADVICE_PRIORITY_URGENT	-- it pops up on every difficulty
+a.mood = advice_moods.ALARM
+
+------------ Advice record ----
+-- Never shown: its trigger tells the DLL when a nuclear power plant explodes in the city (the game's own advice for it still comes), so
+-- the other mayors hear about it. game.sc4mp_report_meltdown() returns nothing, so the trigger is false.
+a = advices : create_advice(hex2dec('a90d56a8'), nil)
+a.type = advice_types.ENVIRONMENT
+a.event = game_events.NUKE_EXPLOSION
+a.trigger = "game.sc4mp_report_meltdown()"
+a.title = [[text@5c3e9a17 Nuclear Meltdown]]
+a.message = [[text@5c3e9a18 A nuclear power plant exploded.]]
+a.priority = tuning_constants.ADVICE_PRIORITY_LOW
 a.mood = advice_moods.ALARM

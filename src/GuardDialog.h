@@ -30,6 +30,7 @@ public:
 	using ParentFunction = std::function<cIGZWin*()>;
 	using SyncedFunction = std::function<void(const std::string& hashcode)>;
 	using AutosavingFunction = std::function<void()>;
+	using MeltdownFunction = std::function<void()>;
 
 	GuardDialog();
 
@@ -38,6 +39,13 @@ public:
 
 	// Called on the game thread with what `PostSynced` posted, once everything posted before it has been done
 	void SetSyncedHandler(SyncedFunction handler);
+
+	// Called on the game thread when a nuclear power plant explodes in the open city (see `ReportMeltdown`)
+	void SetMeltdownHandler(MeltdownFunction handler);
+
+	// A nuclear power plant exploded in the open city: the advice script's trigger for the game's own explosion advice says so. On the
+	// game thread.
+	void ReportMeltdown();
 	void Stop();
 
 	// Called on the game thread just before the city is autosaved, so the player can be told why the game pauses for a moment
@@ -193,6 +201,7 @@ private:
 	ParentFunction getParent;
 	SyncedFunction syncedHandler;
 	AutosavingFunction autosavingHandler;
+	MeltdownFunction meltdownHandler;
 	bool started = false;
 	bool closeRequested = false;	// a button was clicked; the warning is removed on the next frame, outside the click
 	bool exitRequested = false;	// "Back to region" was clicked; the game is asked on the next frame, outside the click
