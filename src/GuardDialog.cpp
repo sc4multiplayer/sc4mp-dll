@@ -299,6 +299,8 @@ void GuardDialog::Autosave()
 
 void GuardDialog::CitySaved()
 {
+	autosavePlayed = 0;	// any save, so the next autosave is the interval after the last time the city was saved
+
 	if (autosaveSaving)
 	{
 		autosaveSaving = false;
@@ -515,10 +517,14 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 
 	if (newAutosavePath)
 	{
+		// The launcher says so again after each push, which doesn't start the count over, since the save it pushed already did (see CitySaved)
+		if (*newAutosavePath != autosavePath)
+		{
+			autosavePlayed = 0;
+		}
 		autosavePath = *newAutosavePath;
 		autosaveInterval = static_cast<ULONGLONG>((std::max)(newAutosaveMinutes, 0)) * 60 * 1000;
-		autosavePlayed = 0;
-		autosaveNow = newAutosaveNow;
+		autosaveNow = autosaveNow || newAutosaveNow;
 	}
 	Autosave();
 	if (pAutosaveWin && autosaveNoticeHideAt && GetTickCount64() >= autosaveNoticeHideAt)
