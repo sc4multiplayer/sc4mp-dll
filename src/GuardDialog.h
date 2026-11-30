@@ -148,6 +148,7 @@ private:
 	};
 	void ApplyNeighborDeals(const PendingDeals& pending);
 	void WarnOfMeltdown(const std::string& mayor, const std::string& city);
+	void CancelDuplicateDeals();
 	void ShiftDealDates(cISC4City* pCity, cISC4NeighborDeal* pDeal);
 	void RegisterAdviceCommands();
 	void Close();
