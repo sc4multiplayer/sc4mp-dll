@@ -2112,38 +2112,47 @@ void ChatPanel::AvoidCoveringWindows()
 	int32_t homeTop = 0;
 	GetChipPlace(ChipSpot::Home, homeLeft, homeTop);
 
-	// EXPERIMENT (not for merging): what's under the chip's home, with the chip hidden
+	// EXPERIMENT (not for merging): the view's windows (to 3 levels) over the chip's home, from EnumChildren
 	static ULONGLONG lastExpLog = 0;
-	cIGZWinMgrPtr pExpMgr;
-	if (pExpMgr && now - lastExpLog > 5000)
+	if (now - lastExpLog > 5000)
 	{
 		lastExpLog = now;
-		int32_t viewLeft = 0;
-		int32_t viewTop = 0;
-		GetWindowOrigin(pWin, viewLeft, viewTop);
-		viewLeft -= pWin->GetL();
-		viewTop -= pWin->GetT();
-		pWin->HideWindow();
-		for (int32_t y = 0; y < kChipHeight; y += 8)
+		static std::vector<cIGZWin*> found;
+		struct Walk
 		{
-			for (int32_t x = 0; x < kChipWidth; x += 8)
+			static bool Add(cIGZWin* pChild, uint32_t, void*, void*)
 			{
-				cIGZWin* pHit = pExpMgr->GetWindowFromPoint(viewLeft + homeLeft + x, viewTop + homeTop + y);
-				std::string chain;
-				for (int depth = 0; pHit && depth < 8; depth++)
-				{
-					chain += " " + ToHex(pHit->GetID()) + "(" + std::to_string(pHit->GetL()) + "," + std::to_string(pHit->GetT()) + " " + std::to_string(pHit->GetW()) + "x" + std::to_string(pHit->GetH()) + (pHit->GetParentWin() == pParent ? " view-child" : "") + ")";
-					if (pHit == pParent)
-					{
-						break;
-					}
-					pHit = pHit->GetParentWin();
-				}
-				Log::Line("EXP under chip " + std::to_string(x) + "," + std::to_string(y) + ":" + chain);
+				found.push_back(pChild);
+				return true;
 			}
+		};
+		std::vector<std::pair<cIGZWin*, std::pair<int32_t, int32_t>>> level = { { pParent, { 0, 0 } } };
+		for (int depth = 0; depth < 3; depth++)
+		{
+			std::vector<std::pair<cIGZWin*, std::pair<int32_t, int32_t>>> next;
+			for (const auto& [pWindow, origin] : level)
+			{
+				found.clear();
+				pWindow->EnumChildren(GZIID_cIGZWin, &Walk::Add, nullptr);
+				for (cIGZWin* pChild : found)
+				{
+					if (!pChild || pChild == pWin)
+					{
+						continue;
+					}
+					int32_t left = origin.first + pChild->GetL();
+					int32_t top = origin.second + pChild->GetT();
+					bool over = left < homeLeft + kChipWidth && left + pChild->GetW() > homeLeft && top < homeTop + kChipHeight && top + pChild->GetH() > homeTop;
+					if (over && (pChild->GetW() < parentWidth || pChild->GetH() < parentHeight))
+					{
+						Log::Line("EXP over chip (depth " + std::to_string(depth) + "): " + ToHex(pChild->GetID()) + " at " + std::to_string(left) + "," + std::to_string(top) + " " + std::to_string(pChild->GetW()) + "x" + std::to_string(pChild->GetH()) + (pChild->IsVisible() ? " visible" : " hidden") + ", parent " + ToHex(pWindow->GetID()));
+					}
+					next.push_back({ pChild, { left, top } });
+				}
+			}
+			level = next;
 		}
-		pWin->ShowWindow();
-		Log::Line("EXP view " + std::to_string(parentWidth) + "x" + std::to_string(parentHeight) + ", chip home " + std::to_string(homeLeft) + "," + std::to_string(homeTop));
+		Log::Line("EXP view " + std::to_string(parentWidth) + "x" + std::to_string(parentHeight) + ", chip home " + std::to_string(homeLeft) + "," + std::to_string(homeTop) + ", " + std::to_string(level.size()) + " windows at depth 3");
 	}
 
 	ChipSpot wanted = ChipSpot::Home;
