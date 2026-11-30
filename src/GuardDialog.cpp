@@ -11,12 +11,14 @@
 #include "cIGZWinMgr.h"
 #include "cISC4App.h"
 #include "cISC4City.h"
+#include "cISC4Simulator.h"
 #include "cRZAutoRefCount.h"
 #include "cRZBaseString.h"
 #include "cRZCOMDllDirector.h"
 #include "GZServPtrs.h"
 #include "SC4UI.h"
 
+#include <algorithm>
 #include <cctype>
 #include <iterator>
 #include <vector>
@@ -206,8 +208,66 @@ void GuardDialog::PostTakeover(const std::string& path, const std::string& mayor
 	takeoverMayor = mayor;
 }
 
+void GuardDialog::SetAutosavingHandler(AutosavingFunction handler)
+{
+	autosavingHandler = std::move(handler);
+}
+
+void GuardDialog::PostAutosave(const std::string& path, int32_t minutes, bool now)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+
+	postedAutosavePath = path;
+	postedAutosaveMinutes = minutes;
+	postedAutosaveNow = now;
+}
+
+// Saves the open city when it's due (see `PostAutosave`): after enough time played, not paused, and only while nothing modal (eg. a
+// dialog of the game's) is open, since the game can't save then
+void GuardDialog::Autosave()
+{
+	ULONGLONG now = GetTickCount64();
+	ULONGLONG elapsed = autosaveLastTick ? now - autosaveLastTick : 0;
+	autosaveLastTick = now;
+
+	if (autosavePath.empty() || !IsOpenCity(autosavePath))
+	{
+		return;
+	}
+
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp ? pApp->GetCity() : nullptr;
+	if (!pCity || !pCity->GetEstablished())
+	{
+		return;
+	}
+
+	cISC4SimulatorPtr pSimulator;
+	if (pSimulator && !pSimulator->IsAnyPaused())
+	{
+		autosavePlayed += elapsed;
+	}
+
+	bool due = autosaveNow || (autosaveInterval > 0 && autosavePlayed >= autosaveInterval);
+	if (!due || IsGameModal())
+	{
+		return;
+	}
+
+	// False: no notice that the city was saved; false: also the region view's picture of the city, like Ctrl+S
+	Log::Line(autosaveNow ? "Saving the city to claim it" : "Autosaving the city");
+	autosaveNow = false;
+	autosavePlayed = 0;
+	if (autosavingHandler)
+	{
+		autosavingHandler();
+	}
+	pApp->RequestSaveCity(false, false);
+}
+
 void GuardDialog::CityOpened(const std::string& path)
 {
+	autosavePath.clear();	// until the launcher says the city is the player's
 	warnedPath.clear();
 	renamedPath.clear();
 	openedTime = GetTickCount64();
@@ -330,17 +390,32 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	std::optional<Warning> warning;
 	std::string newTakeoverPath;
 	std::string newTakeoverMayor;
+	std::optional<std::string> newAutosavePath;
+	int32_t newAutosaveMinutes = 0;
+	bool newAutosaveNow = false;
 	{
 		std::lock_guard<std::mutex> lock(inboxMutex);
 		warning.swap(pendingWarning);
 		newTakeoverPath.swap(takeoverPath);
 		newTakeoverMayor.swap(takeoverMayor);
+		newAutosavePath.swap(postedAutosavePath);
+		newAutosaveMinutes = postedAutosaveMinutes;
+		newAutosaveNow = postedAutosaveNow;
 	}
 
 	if (!newTakeoverPath.empty())
 	{
 		TakeOver(newTakeoverPath, newTakeoverMayor);
 	}
+
+	if (newAutosavePath)
+	{
+		autosavePath = *newAutosavePath;
+		autosaveInterval = static_cast<ULONGLONG>(std::max(newAutosaveMinutes, 0)) * 60 * 1000;
+		autosavePlayed = 0;
+		autosaveNow = newAutosaveNow;
+	}
+	Autosave();
 
 	// The game's own prompt just after the city opens comes first, since it's modal and in front: the warning waits for
 	// it, hidden, and comes after it

@@ -23,12 +23,16 @@ class GuardDialog final : public cRZBaseSystemService, private cIGZWinProc
 {
 public:
 	using ParentFunction = std::function<cIGZWin*()>;
+	using AutosavingFunction = std::function<void()>;
 
 	GuardDialog();
 
 	// Starts updating every frame. `getParent` returns the city view's window, which the warning is shown in.
 	void Start(ParentFunction getParent);
 	void Stop();
+
+	// Called on the game thread just before the city is autosaved, so the player can be told why the game pauses for a moment
+	void SetAutosavingHandler(AutosavingFunction handler);
 
 	// Shows the warning for the city saved at `path`, if it's still the open city by then. Safe to call from any thread.
 	void Post(const std::string& owner, const std::string& city, const std::string& path);
@@ -40,6 +44,10 @@ public:
 	// launcher says the player is taking it over. It isn't saved here: the game writes it with the player's next save.
 	// Safe to call from any thread.
 	void PostTakeover(const std::string& path, const std::string& mayor);
+
+	// Saves the city saved at `path` every `minutes` minutes of play (0 for never), while it's the open city, and on the next frame
+	// with `now`, without the game's save notice, when the launcher says it's the player's. Safe to call from any thread.
+	void PostAutosave(const std::string& path, int32_t minutes, bool now);
 
 	// Shows the warning right away if the city saved at `path`, which just opened, is in the launcher's list, so it
 	// comes before the game's own prompts (eg. to reconcile the edges). Called on the game thread.
@@ -78,6 +86,7 @@ private:
 
 	void Show(const Warning& warning);
 	void TakeOver(const std::string& path, const std::string& mayor);
+	void Autosave();
 	void Close();
 	bool Click(uint32_t buttonID);
 	void StartDragging(int32_t x, int32_t y);
@@ -91,6 +100,7 @@ private:
 	static bool IsSameSavegame(const std::string& a, const std::string& b);
 
 	ParentFunction getParent;
+	AutosavingFunction autosavingHandler;
 	bool started = false;
 	bool closeRequested = false;	// a button was clicked; the warning is removed on the next frame, outside the click
 	bool exitRequested = false;	// "Back to region" was clicked; the game is asked on the next frame, outside the click
@@ -108,6 +118,15 @@ private:
 	std::vector<Warning> claims;	// the launcher's list of cities that belong to other mayors
 	std::string takeoverPath;	// the city the launcher said the player is taking over, until the next frame
 	std::string takeoverMayor;
+	std::optional<std::string> postedAutosavePath;	// what the launcher said about autosaving, until the next frame
+	int32_t postedAutosaveMinutes = 0;
+	bool postedAutosaveNow = false;
+
+	std::string autosavePath;	// the city autosaved, while it's the open city
+	ULONGLONG autosaveInterval = 0;	// in milliseconds of play, 0 for never
+	ULONGLONG autosavePlayed = 0;	// milliseconds the city was played (not paused) since it was last autosaved
+	ULONGLONG autosaveLastTick = 0;
+	bool autosaveNow = false;
 
 	std::string renamedPath;	// the open city's savegame, if its mayor name was set, so it's set once per open
 
