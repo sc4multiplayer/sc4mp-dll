@@ -8,7 +8,12 @@
 --
 --    sc4mp_neighbor_mayor                    -- eg. "Ann"
 --    sc4mp_neighbor_city                     -- eg. "Alpha"
---    sc4mp_neighbor_transportation_networks  -- eg. "a road", or "2 roads and an avenue"
+--    sc4mp_neighbor_transportation_networks  -- eg. "a road", or "2 roads and a rail" (from launchers that don't tell them apart)
+--    sc4mp_neighbor_road_networks            -- eg. "a road", or "2 roads and an avenue"
+--    sc4mp_neighbor_highway_networks         -- eg. "a highway"
+--    sc4mp_neighbor_rail_networks            -- eg. "a rail", or "a light rail"
+--    sc4mp_neighbor_subway_networks          -- eg. "a subway"
+--    sc4mp_neighbor_monorail_networks        -- eg. "a monorail"
 --    sc4mp_neighbor_power_networks           -- eg. "a power line"
 --    sc4mp_neighbor_water_networks           -- eg. "a water pipe"
 --    sc4mp_neighbor_deals_added              -- eg. "sell us power", from the neighbour's side
@@ -26,6 +31,11 @@
 sc4mp_neighbor_mayor = ""
 sc4mp_neighbor_city = ""
 sc4mp_neighbor_transportation_networks = ""
+sc4mp_neighbor_road_networks = ""
+sc4mp_neighbor_highway_networks = ""
+sc4mp_neighbor_rail_networks = ""
+sc4mp_neighbor_subway_networks = ""
+sc4mp_neighbor_monorail_networks = ""
 sc4mp_neighbor_power_networks = ""
 sc4mp_neighbor_water_networks = ""
 sc4mp_neighbor_deals_added = ""
@@ -35,6 +45,11 @@ sc4mp_meltdown_city = ""
 
 sc4mp_events = {}
    sc4mp_events.NEIGHBOR_CONNECTION_TRANSPORTATION = hex2dec('b65dd15d')
+   sc4mp_events.NEIGHBOR_CONNECTION_ROAD = hex2dec('6142670a')
+   sc4mp_events.NEIGHBOR_CONNECTION_HIGHWAY = hex2dec('d9c12530')
+   sc4mp_events.NEIGHBOR_CONNECTION_RAIL = hex2dec('8bc0e620')
+   sc4mp_events.NEIGHBOR_CONNECTION_SUBWAY = hex2dec('f391c64b')
+   sc4mp_events.NEIGHBOR_CONNECTION_MONORAIL = hex2dec('d829a607')
    sc4mp_events.NEIGHBOR_CONNECTION_POWER = hex2dec('517687c4')
    sc4mp_events.NEIGHBOR_CONNECTION_WATER = hex2dec('5057eb73')
    sc4mp_events.NEIGHBOR_DEAL_ADDED = hex2dec('d3890566')
@@ -42,7 +57,7 @@ sc4mp_events = {}
    sc4mp_events.NEIGHBOR_MELTDOWN = hex2dec('66c28069')
 
 ------------ Advice record ----
--- A neighbour connected a road, rail, highway, etc. to the city
+-- A neighbour connected a road, rail, highway, etc. to the city (from launchers that don't tell them apart)
 a = advices : create_advice(hex2dec('f8ad9416'), nil)
 a.type = advice_types.TRANSPORTATION
 a.event = sc4mp_events.NEIGHBOR_CONNECTION_TRANSPORTATION
@@ -51,6 +66,71 @@ a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
 a.frequency = 1
 a.title = [[text@00cd9044 All Roads Lead to #city#]]
 a.message = [[text@82026bd0 Mayor #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has just built #s@sc4mp_neighbor_transportation_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our city limits</a>, and I've had our crews finish the job on our side. More ways in and out of #city# means more commuters, more customers and more trucks full of goods, so keep an eye on the traffic it brings! Now that we're connected, it might be worth seeing what kind of <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">neighbor deals</a> they'll make with us.]]
+a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
+a.mood = advice_moods.GREAT_JOB
+
+------------ Advice record ----
+-- A neighbour connected a road or avenue to the city
+a = advices : create_advice(hex2dec('1fdb531d'), nil)
+a.type = advice_types.TRANSPORTATION
+a.event = sc4mp_events.NEIGHBOR_CONNECTION_ROAD
+a.trigger = "1"
+a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
+a.frequency = 1
+a.title = [[text@f55415d1 Road Trip to #s@sc4mp_neighbor_city#]]
+a.message = [[text@0e0bed27 Mayor #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has just built #s@sc4mp_neighbor_road_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our city limits</a>, and I've had our crews pave our side. More ways in and out of #city# means more commuters, more customers and more trucks full of goods, so keep an eye on the traffic it brings! Now that we're connected, it might be worth seeing what kind of <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">neighbor deals</a> they'll make with us.]]
+a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
+a.mood = advice_moods.GREAT_JOB
+
+------------ Advice record ----
+-- A neighbour connected a highway to the city
+a = advices : create_advice(hex2dec('ba15c7e3'), nil)
+a.type = advice_types.TRANSPORTATION
+a.event = sc4mp_events.NEIGHBOR_CONNECTION_HIGHWAY
+a.trigger = "1"
+a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
+a.frequency = 1
+a.title = [[text@02b81af4 #city# Merges onto the Highway]]
+a.message = [[text@f66e46db Mayor #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has run #s@sc4mp_neighbor_highway_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our city limits</a>, and our crews have finished the lanes on our side. Fast trips to the region's jobs and shops will bring plenty of commuters our way, so make sure our on-ramps can handle the rush!]]
+a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
+a.mood = advice_moods.GREAT_JOB
+
+------------ Advice record ----
+-- A neighbour connected a rail line to the city
+a = advices : create_advice(hex2dec('c816a684'), nil)
+a.type = advice_types.TRANSPORTATION
+a.event = sc4mp_events.NEIGHBOR_CONNECTION_RAIL
+a.trigger = "1"
+a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
+a.frequency = 1
+a.title = [[text@4d4b0ee5 All Aboard for #s@sc4mp_neighbor_city#]]
+a.message = [[text@26f45f17 Mayor #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has laid #s@sc4mp_neighbor_rail_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our city limits</a>, and I've had our crews lay the track on our side. Trains can now carry freight and passengers between our cities, so a station or two near the border would put it to good use!]]
+a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
+a.mood = advice_moods.GREAT_JOB
+
+------------ Advice record ----
+-- A neighbour connected a subway line to the city
+a = advices : create_advice(hex2dec('b3dadb6a'), nil)
+a.type = advice_types.TRANSPORTATION
+a.event = sc4mp_events.NEIGHBOR_CONNECTION_SUBWAY
+a.trigger = "1"
+a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
+a.frequency = 1
+a.title = [[text@cc8c317b Going Underground with #s@sc4mp_neighbor_city#]]
+a.message = [[text@b350586b Mayor #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has dug #s@sc4mp_neighbor_subway_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our city limits</a>, and our crews have finished the tunnel on our side. Commuters can now ride between our cities without ever seeing daylight, as long as we give them some subway stations to use it!]]
+a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
+a.mood = advice_moods.GREAT_JOB
+
+------------ Advice record ----
+-- A neighbour connected a monorail line to the city
+a = advices : create_advice(hex2dec('e6e56094'), nil)
+a.type = advice_types.TRANSPORTATION
+a.event = sc4mp_events.NEIGHBOR_CONNECTION_MONORAIL
+a.trigger = "1"
+a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
+a.frequency = 1
+a.title = [[text@ff0e1283 #city# Rides the Monorail]]
+a.message = [[text@f8c3da56 Mayor #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has built #s@sc4mp_neighbor_monorail_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our city limits</a>, and I've had our crews extend it on our side. Sleek, quick and high above the traffic! A monorail station near the border will get our commuters riding.]]
 a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
 a.mood = advice_moods.GREAT_JOB
 
