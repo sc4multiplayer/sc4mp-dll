@@ -1466,6 +1466,38 @@ bool GuardDialog::ReloadNeighbor(int32_t x, int32_t z)
 		return false;
 	}
 
+	// Only a city adjacent to the open one, which the neighbours simulator's list never has the open city in. Never the open city
+	// itself: the game would shut down and delete its regional city while the city still uses it, and crash when it next saves.
+	cISC4City* pCity = pApp->GetCity();
+	cISC4NeighborsSimulator* pSimulator = nullptr;
+	if (pCity)
+	{
+		pSimulator = reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());
+	}
+	if (!pSimulator)
+	{
+		return false;
+	}
+	bool adjacent = false;
+	{
+		SC4List<cISC4RegionalCity*> cities;
+		pSimulator->GetAdjacentCities(cities, true);
+		cities.ForEach([&](cISC4RegionalCity*& pAdjacent)
+		{
+			int32_t adjacentX = 0;
+			int32_t adjacentZ = 0;
+			if (pAdjacent && pAdjacent->GetPosition(adjacentX, adjacentZ) && adjacentX == x && adjacentZ == z)
+			{
+				adjacent = true;
+			}
+		});
+	}
+	if (!adjacent)
+	{
+		Log::Line("Not reloading the city at " + std::to_string(x) + ", " + std::to_string(z) + ", since it isn't a neighbour of the open city");
+		return false;
+	}
+
 	// The pinned gzcom-dll declares these with cISC4RegionalCity*, where the game uses a pointer to its own reference-counted
 	// holder of the regional city. The pointer GetCity returns is only passed back to ReloadCity, never used, so either works.
 	cISC4RegionalCity* pNeighbor = pRegion->GetCity(static_cast<uint32_t>(x), static_cast<uint32_t>(z));
