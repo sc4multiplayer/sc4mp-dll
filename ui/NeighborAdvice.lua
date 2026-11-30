@@ -20,10 +20,14 @@
 --    sc4mp_neighbor_deals_removed            -- eg. "buy power from them", from the city's side
 --    sc4mp_meltdown_mayor                    -- the mayor whose nuclear power plant exploded, eg. "Ann"
 --    sc4mp_meltdown_city                     -- their city, eg. "Alpha"
+--    sc4mp_disaster_mayor                    -- the mayor whose city a disaster started in, eg. "Ann"
+--    sc4mp_disaster_city                     -- their city, eg. "Alpha"
+--    sc4mp_disaster_text                     -- the disaster, eg. "a tornado"
 --
 -- The DLL also adds game.sc4mp_decline_deals(), which cancels the deals the last new deal advice was about,
 -- game.sc4mp_nuclear_free_zone(), which enacts the Nuclear Free Zone ordinance, and game.sc4mp_report_meltdown(), which tells the
--- launcher a nuclear power plant exploded in the city.
+-- launcher a nuclear power plant exploded in the city, and game.sc4mp_report_<disaster>() (eg. game.sc4mp_report_tornado()), which tells it
+-- a disaster started in the city.
 --
 -- The event IDs must match the DLL's (GuardDialog.cpp). The texts are also in the game's text database (as `text@<id>`), which
 -- `tools/make-ui-dat.py` writes from this file, since the game shows an error for text that isn't in it.
@@ -42,6 +46,9 @@ sc4mp_neighbor_deals_added = ""
 sc4mp_neighbor_deals_removed = ""
 sc4mp_meltdown_mayor = ""
 sc4mp_meltdown_city = ""
+sc4mp_disaster_mayor = ""
+sc4mp_disaster_city = ""
+sc4mp_disaster_text = ""
 
 sc4mp_events = {}
    sc4mp_events.NEIGHBOR_CONNECTION_TRANSPORTATION = hex2dec('b65dd15d')
@@ -55,6 +62,7 @@ sc4mp_events = {}
    sc4mp_events.NEIGHBOR_DEAL_ADDED = hex2dec('d3890566')
    sc4mp_events.NEIGHBOR_DEAL_REMOVED = hex2dec('53882d46')
    sc4mp_events.NEIGHBOR_MELTDOWN = hex2dec('66c28069')
+   sc4mp_events.NEIGHBOR_DISASTER = hex2dec('36b25683')
 
 ------------ Advice record ----
 -- A neighbour connected a road, rail, highway, etc. to the city (from launchers that don't tell them apart)
@@ -212,3 +220,48 @@ a.title = [[text@5c3e9a17 Nuclear Meltdown]]
 a.message = [[text@5c3e9a18 A nuclear power plant exploded.]]
 a.priority = tuning_constants.ADVICE_PRIORITY_LOW
 a.mood = advice_moods.ALARM
+
+------------ Advice record ----
+-- A disaster started in another mayor's city in the region
+a = advices : create_advice(hex2dec('0fed75bc'), nil)
+a.type = advice_types.SAFETY
+a.event = sc4mp_events.NEIGHBOR_DISASTER
+a.trigger = "1"
+a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
+a.frequency = 1
+a.title = [[text@912764f7 Disaster Strikes #s@sc4mp_disaster_city#]]
+a.message = [[text@06e5c938 Mayor, we've just had word that #s@sc4mp_disaster_city# has been hit by #s@sc4mp_disaster_text#! Mayor #s@sc4mp_disaster_mayor# has their hands full over there. It's a good reminder that it could happen to us next, so let's make sure our police, fire and hospital coverage is up to the job.]]
+a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
+a.mood = advice_moods.ALARM
+
+------------ Advice records ----
+-- Never shown: their triggers tell the DLL when a disaster starts in the city, natural or started by the player (the game's own advice
+-- for it still comes), so the other mayors in the region hear about it. game.sc4mp_report_<disaster>() returns nothing, so the trigger
+-- is false.
+sc4mp_disasters = {
+   -- the disaster, its ID, and the IDs of the advice for it natural and started by the player
+   { "fire", '621cda33', 'bfaf40da', 'c4949c3e' },
+   { "tornado", '02963821', '192c297d', '894214db' },
+   { "earthquake", '42963812', 'ef4fcf2f', 'a76102b7' },
+   { "volcano", 'c4c90997', '61470d39', '702a7d84' },
+   { "meteor", '6a6d0ee7', 'e5f1fb42', '678341ac' },
+   { "ufo", 'e2963828', '5fe8cf60', '2bbd6c1a' },
+   { "robot", 'ca9c3da7', '4f3d3ac0', '8acc63c9' },
+   { "riot", 'ca380b06', 'fb97ed9b', '551db941' },
+}
+local i = 1
+while sc4mp_disasters[i] do
+   local disaster = sc4mp_disasters[i]
+   local events = { _combine_guids(_mtdps_id, hex2dec(disaster[2])), _combine_guids(_userdisaster_id, hex2dec(disaster[2])) }
+   for j = 1, 2 do
+      a = advices : create_advice(hex2dec(disaster[j + 2]), nil)
+      a.type = advice_types.SAFETY
+      a.event = events[j]
+      a.trigger = "game.sc4mp_report_" .. disaster[1] .. "()"
+      a.title = [[text@d893aeed Disaster]]
+      a.message = [[text@f83e0ec7 A disaster started.]]
+      a.priority = tuning_constants.ADVICE_PRIORITY_LOW
+      a.mood = advice_moods.ALARM
+   end
+   i = i + 1
+end
