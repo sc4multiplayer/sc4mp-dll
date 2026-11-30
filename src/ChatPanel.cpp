@@ -1,6 +1,7 @@
 #include "ChatPanel.h"
 #include "GZWinInterfaces.h"
 #include "Log.h"
+#include "resource.h"
 #include "Text.h"
 
 #include "cGZMessage.h"
@@ -1995,6 +1996,7 @@ void ChatPanel::ShowWindowTitle()
 	std::wstring title = Text::Utf8ToWide(std::string(kWindowTitle) + " - " + serverName);
 	wchar_t current[256] = {};
 	GetWindowTextW(window, current, static_cast<int>(std::size(current)));
+	ShowWindowIcon(window);
 	if (title.compare(0, std::size(current) - 1, current) != 0)
 	{
 		if (title != windowTitle)
@@ -2003,6 +2005,31 @@ void ChatPanel::ShowWindowTitle()
 		}
 		windowTitle = title;
 		SetWindowTextW(window, title.c_str());
+	}
+}
+
+// The game window's icon is SC4MP's (from the DLL's resources), big for the taskbar and Alt+Tab and small for the title bar, set
+// again if the game set its own
+void ChatPanel::ShowWindowIcon(HWND window)
+{
+	if (!bigIcon)
+	{
+		HMODULE module = nullptr;
+		GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&kWindowTitle), &module);
+		bigIcon = static_cast<HICON>(LoadImageW(module, MAKEINTRESOURCEW(IDI_SC4MP), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0));
+		smallIcon = static_cast<HICON>(LoadImageW(module, MAKEINTRESOURCEW(IDI_SC4MP), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
+		if (!bigIcon || !smallIcon)
+		{
+			Log::Line("Couldn't load the SC4MP icon: " + std::to_string(GetLastError()));
+			return;
+		}
+	}
+
+	if (reinterpret_cast<HICON>(SendMessageW(window, WM_GETICON, ICON_BIG, 0)) != bigIcon)
+	{
+		SendMessageW(window, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(bigIcon));
+		SendMessageW(window, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(smallIcon));
+		Log::Line("Game window icon set");
 	}
 }
 
