@@ -85,6 +85,7 @@ static constexpr int32_t kLineWidth = 284;	// the owner lines' text windows (in 
 static constexpr int32_t kLineHeight = 18;
 static constexpr int32_t kAlertSpare = 35;	// the space the alert has below its first line (beside its sign), which its next lines use before it grows
 static constexpr ULONGLONG kPromptWait = 2000;	// a dialog of the game's this soon after the city opens (eg. to reconcile the edges) is answered first
+static constexpr int32_t kDealEndedFlags = 0x4 | 0x40;	// a deal that was cancelled or ran out, as the launcher reads them from savegames
 static constexpr int32_t kTitleBandHeight = 34;	// the frame's title band, by which the warning is dragged
 static constexpr ULONGLONG kUICheckInterval = 250;	// how often it checks whether the game's UI is hidden, like the chat panel
 static constexpr size_t kMaxAlerts = 3;	// a few failures in a row are shown one after another, not piled up
@@ -1574,6 +1575,23 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 				Log::Line("Neighbour's deal " + std::to_string(type) + " from " + std::to_string(cityX) + ", " + std::to_string(cityZ) + " to " + std::to_string(otherX) + ", " + std::to_string(otherZ));
 				bool wanted = std::find(deals.added.begin(), deals.added.end(), type) != deals.added.end();
 				bool known = std::find(existing.begin(), existing.end(), type) != existing.end();
+
+				// The game's own lookup too, by type and city, whichever end of the connection its deal has, so a deal the open city
+				// already has (eg. one its mayor made) is never added again
+				SC4List<cISC4NeighborDeal*> sameDeals;
+				pSimulator->FindDeals(type, pNeighbor, sameDeals);
+				sameDeals.ForEach([&](cISC4NeighborDeal*& pSameDeal)
+				{
+					if (pSameDeal && !pSameDeal->CheckFlagsOr(kDealEndedFlags))
+					{
+						if (wanted && !known)
+						{
+							Log::Line("The open city already has the neighbour's deal " + std::to_string(type) + ", so it isn't added again");
+						}
+						known = true;
+					}
+				});
+
 				if (IsInCity(cityX, cityZ, deals.cityX, deals.cityZ, deals.citySize) && IsInCity(otherX, otherZ, pending.x, pending.z, deals.neighborSize) && wanted && !known)
 				{
 					ShiftDealDates(pCity, pDeal);
@@ -1587,6 +1605,28 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 
 		pSimulator->MarkDealsDirty();
 		Log::Line("Added " + std::to_string(added) + " and cancelled " + std::to_string(cancelled) + " deals with the neighbour at " + std::to_string(pending.x) + ", " + std::to_string(pending.z));
+	}
+
+	// All the open city's deals, to tell from the log how any deal came to be there twice
+	cISC4NeighborsSimulator* pDealsSimulator = reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());
+	if (pDealsSimulator)
+	{
+		SC4List<cISC4NeighborDeal*> allDeals;
+		pDealsSimulator->FindDealsAll(allDeals);
+		allDeals.ForEach([&](cISC4NeighborDeal*& pDeal)
+		{
+			if (!pDeal)
+			{
+				return;
+			}
+			int32_t cityX = 0;
+			int32_t cityZ = 0;
+			int32_t otherX = 0;
+			int32_t otherZ = 0;
+			pDeal->GetRegionCellOnCitySideOfConnection(cityX, cityZ);
+			pDeal->GetRegionCellOnOtherSideOfConnection(otherX, otherZ);
+			Log::Line("The open city's deal " + std::to_string(pDeal->GetType()) + " from " + std::to_string(cityX) + ", " + std::to_string(cityZ) + " to " + std::to_string(otherX) + ", " + std::to_string(otherZ) + ", flags " + std::to_string(pDeal->GetFlags()));
+		});
 	}
 
 	bool advised = true;
