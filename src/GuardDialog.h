@@ -208,7 +208,7 @@ private:
 	std::vector<Bridge::NeighborAdvice> neighborAdvices;	// what the advisors say once they're built
 	std::vector<PendingDeals> neighborDeals;	// neighbours' new and cancelled deals, until the next frame
 	std::vector<std::pair<std::string, std::string>> neighborMeltdowns;	// the mayor and city of each nuclear meltdown elsewhere, until the next frame
-	cISC4City* disasterCity = nullptr;	// the city whose disasters are counted, to tell when another one opens
+	cISC4City* disasterCity = nullptr;	// the city whose disasters are watched, to tell when another one opens
 	std::set<cISC4DisasterInstance*> knownDisasters;	// the disasters under way in it at the last frame
 	std::vector<std::vector<std::string>> neighborDisasters;	// the mayor, city, disaster and its name of each disaster elsewhere, until the next frame
 	std::string savedNeighborsPath;	// the open city, and the cities in its region whose savegames were replaced, until the next frame
