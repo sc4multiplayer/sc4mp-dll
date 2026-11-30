@@ -16,6 +16,7 @@
 #include "cISC4App.h"
 #include "cISC4City.h"
 #include "cISC4DisasterLayer.h"
+#include "cISC4OrdinanceSimulator.h"
 #include "cISCLua.h"
 #include "SCLuaUtil.h"
 #include "cISC4Simulator.h"
@@ -49,6 +50,8 @@ static constexpr uint32_t kNeighborConnectionPowerEvent = 0x517687C4;
 static constexpr uint32_t kNeighborConnectionWaterEvent = 0x5057EB73;
 static constexpr uint32_t kNeighborDealAddedEvent = 0xD3890566;
 static constexpr uint32_t kNeighborDealRemovedEvent = 0x53882D46;
+static constexpr uint32_t kNeighborMeltdownEvent = 0x66C28069;	// ui/NeighborAdvice.lua: a nuclear power plant exploded in another mayor's city
+static constexpr uint32_t kNuclearFreeZoneOrdinance = 0xE0D0722E;	// the game's Nuclear Free Zone ordinance (ordinance_ids.ORDINANCE_NUKEFREE in its advice scripts)
 
 // How long each kind of advice waits before it's shown again, so a neighbour saving again and again doesn't keep bringing up advisors
 static constexpr ULONGLONG kAdviceCooldown = 2 * 60 * 1000;
@@ -164,6 +167,17 @@ static int32_t DeclineNeighborDealsCommand(lua_State* pState)
 	{
 		auto decline = [&]() { spGuardDialog->DeclineNeighborDeals(); };
 		spGuardDialog->GuardedCall("declining the neighbours' deals", decline);
+	}
+	return 0;
+}
+
+// game.sc4mp_nuclear_free_zone(), which the nuclear meltdown advice's link runs
+static int32_t NuclearFreeZoneCommand(lua_State* pState)
+{
+	if (spGuardDialog)
+	{
+		auto declare = [&]() { spGuardDialog->DeclareNuclearFreeZone(); };
+		spGuardDialog->GuardedCall("declaring a Nuclear Free Zone", declare);
 	}
 	return 0;
 }
@@ -341,6 +355,13 @@ void GuardDialog::PostNeighborConnectionsRemoved(const std::string& path, int32_
 	}
 	removedConnectionsPath = path;
 	removedConnections.insert(removedConnections.end(), connections.begin(), connections.end());
+}
+
+void GuardDialog::PostNeighborMeltdown(const std::string& mayor, const std::string& city)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+
+	neighborMeltdowns.emplace_back(mayor, city);
 }
 
 void GuardDialog::PostNeighborDeals(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborDeals& deals)
@@ -680,6 +701,7 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	std::optional<std::string> newAutosavePath;
 	int32_t newAutosaveMinutes = 0;
 	bool newAutosaveNow = false;
+	std::vector<std::pair<std::string, std::string>> newNeighborMeltdowns;
 	{
 		std::lock_guard<std::mutex> lock(inboxMutex);
 		warning.swap(pendingWarning);
@@ -699,6 +721,7 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 		newAutosavePath.swap(postedAutosavePath);
 		newAutosaveMinutes = postedAutosaveMinutes;
 		newAutosaveNow = postedAutosaveNow;
+		newNeighborMeltdowns.swap(neighborMeltdowns);
 	}
 
 	// Each in a guard, so a fault in the game's code for one of them skips it instead of crashing the game
@@ -734,6 +757,12 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	{
 		auto apply = [&]() { ApplyNeighborDeals(pending); };
 		GuardedCall("adding or cancelling the neighbours' deals", apply);
+	}
+
+	for (const std::pair<std::string, std::string>& meltdown : newNeighborMeltdowns)
+	{
+		auto warn = [&]() { WarnOfMeltdown(meltdown.first, meltdown.second); };
+		GuardedCall("warning of the nuclear meltdown", warn);
 	}
 
 	// After all of the above, which the launcher posted before these
@@ -1671,10 +1700,56 @@ void GuardDialog::RegisterAdviceCommands()
 
 	SCLuaUtil::RegisterLuaFunctionStatus status = SCLuaUtil::RegisterLuaFunction(pAdvisorSystem, "game", "sc4mp_decline_deals", DeclineNeighborDealsCommand);
 	Log::Line("Registered game.sc4mp_decline_deals: " + std::to_string(static_cast<int32_t>(status)));
+	SCLuaUtil::RegisterLuaFunctionStatus nuclearStatus = SCLuaUtil::RegisterLuaFunction(pAdvisorSystem, "game", "sc4mp_nuclear_free_zone", NuclearFreeZoneCommand);
+	Log::Line("Registered game.sc4mp_nuclear_free_zone: " + std::to_string(static_cast<int32_t>(nuclearStatus)));
 	if (status == SCLuaUtil::RegisterLuaFunctionStatus::Ok)
 	{
 		registeredAdvisorSystem = pAdvisorSystem;
 	}
+}
+
+// The environment advisor comes up, angry, when a nuclear power plant exploded in another mayor's city, asking the player to declare
+// a Nuclear Free Zone. Only in an established city; in the region view or god mode it's only a line in chat.
+void GuardDialog::WarnOfMeltdown(const std::string& mayor, const std::string& city)
+{
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp->GetCity();
+	if (!pCity || !pCity->GetEstablished())
+	{
+		Log::Line("No city open for the nuclear meltdown advice about " + city);
+		return;
+	}
+
+	RegisterAdviceCommands();
+
+	std::vector<std::pair<std::string, std::string>> globals;
+	globals.emplace_back("sc4mp_meltdown_mayor", mayor);
+	globals.emplace_back("sc4mp_meltdown_city", city);
+	PushAdvice("meltdown", kNeighborMeltdownEvent, globals, false, 0, 0);
+}
+
+// Enacts the game's Nuclear Free Zone ordinance in the open city, when the player clicks the meltdown advice's link. It's made available
+// first if the city doesn't have it yet.
+void GuardDialog::DeclareNuclearFreeZone()
+{
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp->GetCity();
+	if (!pCity)
+	{
+		return;
+	}
+	cISC4OrdinanceSimulator* pOrdinances = pCity->GetOrdinanceSimulator();
+	if (!pOrdinances)
+	{
+		return;
+	}
+
+	if (!pOrdinances->IsOrdinanceAvailable(kNuclearFreeZoneOrdinance))
+	{
+		pOrdinances->SetOrdinanceAvailable(kNuclearFreeZoneOrdinance, true);
+	}
+	bool enacted = pOrdinances->SetOrdinanceOn(kNuclearFreeZoneOrdinance, true);
+	Log::Line("Declared a Nuclear Free Zone: " + std::to_string(enacted) + ", on: " + std::to_string(pOrdinances->IsOrdinanceOn(kNuclearFreeZoneOrdinance)));
 }
 
 // Cancels the deals the last new deal advice was about, when the player clicks its Decline link. It's an ordinary cancellation, so it's

@@ -63,6 +63,13 @@ public:
 	// city saved at `path` is still the open one. Then the utilities advisor tells the player. Safe to call from any thread.
 	void PostNeighborDeals(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborDeals& deals);
 
+	// Brings up the environment advisor on the next frame about a nuclear power plant that exploded in `mayor`'s city `city`. Safe
+	// to call from any thread.
+	void PostNeighborMeltdown(const std::string& mayor, const std::string& city);
+
+	// Enacts the Nuclear Free Zone ordinance in the open city (the meltdown advice's link). Called on the game thread.
+	void DeclareNuclearFreeZone();
+
 	// Reloads the city at tile `x`, `z` from its savegame on the next frame, if the city saved at `path` is still the open one, when the
 	// launcher replaced it, so the open city sees what changed there (eg. power to spare for a deal) without being loaded again. Safe to
 	// call from any thread.
@@ -148,6 +155,7 @@ private:
 		Bridge::NeighborDeals deals;
 	};
 	void ApplyNeighborDeals(const PendingDeals& pending);
+	void WarnOfMeltdown(const std::string& mayor, const std::string& city);
 	void ShiftDealDates(cISC4City* pCity, cISC4NeighborDeal* pDeal);
 	void RegisterAdviceCommands();
 	void Autosave();
@@ -209,6 +217,7 @@ private:
 	std::string neighborConnectionsText;
 	std::vector<Bridge::NeighborAdvice> neighborAdvices;	// what the advisors say once they're built
 	std::vector<PendingDeals> neighborDeals;	// neighbours' new and cancelled deals, until the next frame
+	std::vector<std::pair<std::string, std::string>> neighborMeltdowns;	// the mayor and city of each nuclear meltdown elsewhere, until the next frame
 	std::string savedNeighborsPath;	// the open city, and the cities in its region whose savegames were replaced, until the next frame
 	std::vector<std::pair<int32_t, int32_t>> savedNeighborTiles;
 	std::string removedConnectionsPath;	// the open city, and its end of connections its neighbours removed, until the next frame

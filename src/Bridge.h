@@ -131,6 +131,11 @@ public:
 	using ClaimPromptHandler = std::function<void(const std::string& path, const std::string& title, const std::string& text, int32_t minutes)>;
 	void SetClaimPromptHandler(ClaimPromptHandler handler);
 
+	// A nuclear power plant exploded in `mayor`'s city `city`, which isn't the open city (another mayor's, or the player's own in
+	// another game)
+	using NeighborMeltdownHandler = std::function<void(const std::string& mayor, const std::string& city)>;
+	void SetNeighborMeltdownHandler(NeighborMeltdownHandler handler);
+
 	// Called on the bridge thread when the launcher can't be reached after it was connected (eg. it was closed), once until it
 	// connects again. Set it before Start().
 	using LostHandler = std::function<void()>;
@@ -168,6 +173,7 @@ private:
 	NeighborConnectionsHandler neighborConnectionsHandler;
 	NeighborDealsHandler neighborDealsHandler;
 	NeighborSavedHandler neighborSavedHandler;
+	NeighborMeltdownHandler neighborMeltdownHandler;
 	NeighborConnectionsRemovedHandler neighborConnectionsRemovedHandler;
 	SyncedHandler syncedHandler;
 	AlertHandler alertHandler;

@@ -172,6 +172,11 @@ void Bridge::SetClaimPromptHandler(ClaimPromptHandler handler)
 	claimPromptHandler = std::move(handler);
 }
 
+void Bridge::SetNeighborMeltdownHandler(NeighborMeltdownHandler handler)
+{
+	neighborMeltdownHandler = std::move(handler);
+}
+
 void Bridge::SetLostHandler(LostHandler handler)
 {
 	lostHandler = std::move(handler);
@@ -591,6 +596,16 @@ void Bridge::HandleLine(const std::string& line)
 			}
 			deals.loaded = message["loaded"] == "true";
 			neighborDealsHandler(message["path"], std::atoi(message["x"].c_str()), std::atoi(message["z"].c_str()), message["title"], message["text"], deals);
+		}
+	}
+	else if (type == "neighbor_meltdown")
+	{
+		// A nuclear power plant exploded in another city on the server
+		Log::Line("Launcher (neighbor_meltdown): " + message["city"] + " (" + message["mayor"] + ")");
+
+		if (neighborMeltdownHandler)
+		{
+			neighborMeltdownHandler(message["mayor"], message["city"]);
 		}
 	}
 	else
