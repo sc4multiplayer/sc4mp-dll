@@ -2114,15 +2114,15 @@ void ChatPanel::AvoidCoveringWindows()
 
 	// EXPERIMENT (not for merging): the view's windows (to 3 levels) over the chip's home, from EnumChildren
 	static ULONGLONG lastExpLog = 0;
-	if (now - lastExpLog > 60000)
+	if (now - lastExpLog > 15000)
 	{
 		lastExpLog = now;
 		static std::vector<cIGZWin*> found;
 		struct Walk
 		{
-			static bool Add(cIGZWin* pChild, uint32_t, void*, void*)
+			static bool Add(cIGZWin*, uint32_t, void* pChild, void*)
 			{
-				found.push_back(pChild);
+				found.push_back(static_cast<cIGZWin*>(pChild));
 				return true;
 			}
 		};
