@@ -9,7 +9,8 @@
 // SC4MP.log when the game crashes anyway, so it can be found and fixed.
 namespace CrashGuard
 {
-	// Writes SC4MP-crash-<time>.dmp next to SC4MP.log when the game crashes, then lets the game (or Windows) handle the crash as before
+	// Writes SC4MP-crash-<time>.dmp next to SC4MP.log when the game crashes, then lets the game (or Windows) handle the crash as before.
+	// Called again later, since the game or another plugin may put in its own handler after this one.
 	void Install();
 
 	// Calls `function(context)`, and returns false with the fault's code in `code` if it faults. No C++ objects are unwound when it

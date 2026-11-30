@@ -92,6 +92,8 @@ public:
 
 	bool PostAppInit()
 	{
+		CrashGuard::Install();
+
 		cIGZMessageServer2Ptr pMsgServ;
 
 		if (pMsgServ)
@@ -254,6 +256,8 @@ private:
 		{
 			return;
 		}
+
+		CrashGuard::Install();
 
 		bool established = pCity->GetEstablished();
 		std::string name = GetCityName(pCity);

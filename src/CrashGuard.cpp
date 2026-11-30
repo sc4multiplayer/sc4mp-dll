@@ -51,7 +51,12 @@ static LONG WINAPI WriteCrashDump(EXCEPTION_POINTERS* pExceptionPointers)
 
 void CrashGuard::Install()
 {
-	sPreviousFilter = SetUnhandledExceptionFilter(WriteCrashDump);
+	// Again after the game (or another plugin) may have put in its own, which then runs after this one
+	LPTOP_LEVEL_EXCEPTION_FILTER previous = SetUnhandledExceptionFilter(WriteCrashDump);
+	if (previous != WriteCrashDump)
+	{
+		sPreviousFilter = previous;
+	}
 }
 
 bool CrashGuard::CallRaw(void (*function)(void*), void* context, uint32_t& code)
