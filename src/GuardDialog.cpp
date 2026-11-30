@@ -24,6 +24,7 @@
 #include "cISC4RegionalCity.h"
 #include "cIGZMessageServer2.h"
 #include "cRZMessage2Standard.h"
+#include "cISC4DisasterLayer.h"
 #include "cRZAutoRefCount.h"
 #include "cRZBaseString.h"
 #include "cRZCOMDllDirector.h"
@@ -69,6 +70,13 @@ static constexpr uint32_t kDialogGroup = 0xC0E6A1C5;
 static constexpr uint32_t kDialogInstance = 0x5D2C7E43;
 static constexpr uint32_t kAlertInstance = 0x5D2C7E44;	// ui/AlertDialog.ui: the same dialog with one OK button, for the launcher's alerts
 static constexpr uint32_t kTitleID = 0x7B3E9AC3;
+static constexpr uint32_t kClaimInstance = 0x5D2C7E46;	// ui/ClaimDialog.ui: the same dialog with "Claim it" and "Not now", for the prompt to claim the open city
+static constexpr uint32_t kAutosaveInstance = 0x5D2C7E45;	// ui/AutosaveDialog.ui: the notice shown while the city is autosaved
+static constexpr uint32_t kAutosaveID = 0x7B3E9AE1;
+static constexpr ULONGLONG kAutosaveNoticeLead = 300;	// milliseconds the notice is up before the game pauses to save, so it's drawn first
+static constexpr ULONGLONG kAutosaveNoticeMinimum = 2000;	// milliseconds the notice stays up at least, so it can be read
+static constexpr ULONGLONG kAutosaveNoticeMaximum = 60000;	// milliseconds it stays up at most, if the game never says it saved
+static constexpr ULONGLONG kAutosaveStartWait = 3000;	// milliseconds the game has to start saving once asked, or it isn't saving (eg. saving is disabled)
 static constexpr uint32_t kDialogID = 0x7B3E9AC1;
 static constexpr uint32_t kSignID = 0x7B3E9ACA;
 static constexpr uint32_t kBackButtonID = 0x7B3E9AC7;
@@ -208,6 +216,7 @@ void GuardDialog::Stop()
 	}
 
 	Detach();
+	HideAutosaveNotice();
 
 	cIGZFrameWork* pFramework = RZGetFrameWork();
 	if (pFramework)
@@ -353,8 +362,192 @@ void GuardDialog::PostNeighborDeals(const std::string& path, int32_t x, int32_t 
 	neighborDeals.push_back(pending);
 }
 
+void GuardDialog::PostClaimPrompt(const std::string& path, const std::string& title, const std::string& text, int32_t minutes)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+
+	Warning prompt;
+	prompt.claimPrompt = true;
+	prompt.path = path;
+	prompt.title = title;
+	prompt.text = text;
+	prompt.minutes = minutes;
+	pendingWarning = prompt;
+}
+
+void GuardDialog::SetAutosavingHandler(AutosavingFunction handler)
+{
+	autosavingHandler = std::move(handler);
+}
+
+void GuardDialog::PostAutosave(const std::string& path, int32_t minutes, bool now)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+
+	postedAutosavePath = path;
+	postedAutosaveMinutes = minutes;
+	postedAutosaveNow = now;
+}
+
+// Whether a disaster is going on in `pCity`, when the game doesn't let the player save
+static bool IsDisasterOngoing(cISC4City* pCity)
+{
+	cISC4DisasterLayer* pDisasterLayer = pCity->GetDisasterLayer();
+	return pDisasterLayer && pDisasterLayer->IsADisasterOngoing();
+}
+
+// Saves the open city when it's due (see `PostAutosave`): after enough time with it open, paused or not (players build while it's paused), and only while nothing modal (eg. a
+// dialog of the game's) is open and there's no disaster, since the game can't save then
+void GuardDialog::Autosave()
+{
+	ULONGLONG now = GetTickCount64();
+	ULONGLONG elapsed = autosaveLastTick ? now - autosaveLastTick : 0;
+	autosaveLastTick = now;
+
+	if (autosavePath.empty() || !IsOpenCity(autosavePath))
+	{
+		return;
+	}
+
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp ? pApp->GetCity() : nullptr;
+	if (!pCity || !pCity->GetEstablished())
+	{
+		return;
+	}
+
+	autosavePlayed += elapsed;
+
+	// The notice first, then the save once it's been drawn, since the game doesn't draw while it saves
+	if (autosaveSaveAt)
+	{
+		// A disaster that started meanwhile puts it off until it's over
+		if (IsDisasterOngoing(pCity))
+		{
+			Log::Line("Putting off the autosave until the disaster is over");
+			autosaveSaveAt = 0;
+			autosaveNow = true;
+			HideAutosaveNotice();
+		}
+		else if (now >= autosaveSaveAt && !IsGameModal())
+		{
+			autosaveSaveAt = 0;
+			autosaveSaving = true;
+			autosaveRequestedAt = now;
+			pApp->RequestSaveCity(false, false);	// false: not the game's own "saved" notice; false: also the region view's picture of the city, like Ctrl+S
+		}
+		return;
+	}
+
+	// If the game didn't start saving, it isn't going to, so the notice goes
+	if (autosaveSaving && autosaveRequestedAt && now - autosaveRequestedAt >= kAutosaveStartWait)
+	{
+		Log::Line("The game didn't save the city for the autosave");
+		autosaveSaving = false;
+		autosaveRequestedAt = 0;
+		HideAutosaveNotice();
+	}
+
+	bool due = autosaveNow || (autosaveInterval > 0 && autosavePlayed >= autosaveInterval);
+	if (!due || IsGameModal() || IsDisasterOngoing(pCity))
+	{
+		return;
+	}
+
+	Log::Line(autosaveNow ? "Saving the city to claim it" : "Autosaving the city");
+	autosaveNow = false;
+	autosavePlayed = 0;
+	if (autosavingHandler)
+	{
+		autosavingHandler();
+	}
+	ShowAutosaveNotice();
+	autosaveSaveAt = now + kAutosaveNoticeLead;
+}
+
+void GuardDialog::CitySaving()
+{
+	autosaveRequestedAt = 0;
+}
+
+void GuardDialog::CitySaved()
+{
+	autosavePlayed = 0;	// any save, so the next autosave is the interval after the last time the city was saved
+
+	if (autosaveSaving)
+	{
+		autosaveSaving = false;
+		autosaveNoticeHideAt = (std::max)(GetTickCount64(), autosaveNoticeShown + kAutosaveNoticeMinimum);
+	}
+}
+
+// Shows the autosave notice at the top of the city view (see ui/AutosaveDialog.ui)
+void GuardDialog::ShowAutosaveNotice()
+{
+	HideAutosaveNotice();
+
+	cIGZWin* pNewParent = getParent ? getParent() : nullptr;
+	if (!pNewParent)
+	{
+		return;
+	}
+
+	cGZPersistResourceKey key(0x00000000, kDialogGroup, kAutosaveInstance);
+	cIGZWin* pNewWin = nullptr;
+	if (!SC4UI::CreateWindowFromScript(key, pNewParent, kAutosaveID, GZIID_cIGZWin, reinterpret_cast<void**>(&pNewWin)) || !pNewWin)
+	{
+		if (pNewWin)
+		{
+			pNewWin->Release();
+		}
+		Log::Line("Unable to create the autosave notice. Is sc4mp-dll-ui.dat in the Plugins folder?");
+		return;
+	}
+
+	pAutosaveParent = pNewParent;
+	pAutosaveParent->AddRef();
+	pAutosaveWin = pNewWin;
+	pAutosaveParent->ChildAdd(pAutosaveWin);
+
+	// Centered at the top of the view. The pinned gzcom-dll's GZWinMoveTo moves by an offset (see GZWinInterfaces.h).
+	int32_t dx = (pAutosaveParent->GetW() - pAutosaveWin->GetW()) / 2 - pAutosaveWin->GetL();
+	int32_t dy = 48 - pAutosaveWin->GetT();
+	pAutosaveWin->GZWinMoveTo(dx, dy);
+	pAutosaveWin->PullToFront();
+	pAutosaveWin->ShowWindow();
+
+	autosaveNoticeShown = GetTickCount64();
+	autosaveNoticeHideAt = autosaveNoticeShown + kAutosaveNoticeMaximum;
+	Log::Line("Showing the autosave notice at " + std::to_string(pAutosaveWin->GetL()) + ", " + std::to_string(pAutosaveWin->GetT()) + " (" + std::to_string(pAutosaveWin->GetW()) + " by " + std::to_string(pAutosaveWin->GetH()) + ") in a view " + std::to_string(pAutosaveParent->GetW()) + " by " + std::to_string(pAutosaveParent->GetH()) + (pAutosaveWin->IsVisible() ? ", visible" : ", hidden"));
+}
+
+void GuardDialog::HideAutosaveNotice()
+{
+	if (pAutosaveWin)
+	{
+		if (pAutosaveParent)
+		{
+			pAutosaveParent->ChildDelete(pAutosaveWin);
+			pAutosaveParent->InvalidateSelf();
+		}
+		pAutosaveWin->Release();
+		pAutosaveWin = nullptr;
+	}
+	if (pAutosaveParent)
+	{
+		pAutosaveParent->Release();
+		pAutosaveParent = nullptr;
+	}
+	autosaveNoticeHideAt = 0;
+}
+
 void GuardDialog::CityOpened(const std::string& path)
 {
+	autosavePath.clear();	// until the launcher says the city is the player's
+	autosaveSaveAt = 0;
+	autosaveSaving = false;
+	autosaveRequestedAt = 0;
+	HideAutosaveNotice();
 	warnedPath.clear();
 	renamedPath.clear();
 	openedTime = GetTickCount64();
@@ -393,6 +586,7 @@ void GuardDialog::Detach()
 		alerts.push_front(*shownAlert);
 	}
 	shownAlert.reset();
+	shownClaimPrompt.reset();
 	closeRequested = false;
 	waitingForGame = false;
 	StopDragging();
@@ -492,6 +686,9 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	std::string newRemovedConnectionsPath;
 	std::vector<Bridge::Connection> newRemovedConnections;
 	std::vector<std::string> newSyncedHashcodes;
+	std::optional<std::string> newAutosavePath;
+	int32_t newAutosaveMinutes = 0;
+	bool newAutosaveNow = false;
 	{
 		std::lock_guard<std::mutex> lock(inboxMutex);
 		warning.swap(pendingWarning);
@@ -508,6 +705,9 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 		newRemovedConnectionsPath.swap(removedConnectionsPath);
 		newRemovedConnections.swap(removedConnections);
 		newSyncedHashcodes.swap(syncedHashcodes);
+		newAutosavePath.swap(postedAutosavePath);
+		newAutosaveMinutes = postedAutosaveMinutes;
+		newAutosaveNow = postedAutosaveNow;
 	}
 
 	// Each in a guard, so a fault in the game's code for one of them skips it instead of crashing the game
@@ -552,6 +752,23 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 		{
 			syncedHandler(hashcode);
 		}
+	}
+
+	if (newAutosavePath)
+	{
+		// The launcher says so again after each push, which doesn't start the count over, since the save it pushed already did (see CitySaved)
+		if (*newAutosavePath != autosavePath)
+		{
+			autosavePlayed = 0;
+		}
+		autosavePath = *newAutosavePath;
+		autosaveInterval = static_cast<ULONGLONG>((std::max)(newAutosaveMinutes, 0)) * 60 * 1000;
+		autosaveNow = autosaveNow || newAutosaveNow;
+	}
+	Autosave();
+	if (pAutosaveWin && autosaveNoticeHideAt && GetTickCount64() >= autosaveNoticeHideAt)
+	{
+		HideAutosaveNotice();
 	}
 
 	// The game's own prompt just after the city opens comes first, since it's modal and in front: the warning waits for
@@ -655,6 +872,11 @@ void GuardDialog::Show(const Warning& warning)
 	{
 		instance = kAlertInstance;
 	}
+	else if (warning.claimPrompt)
+	{
+		instance = kClaimInstance;
+		shownClaimPrompt = warning;
+	}
 	cGZPersistResourceKey key(0x00000000, kDialogGroup, instance);
 	cIGZWin* pNewWin = nullptr;
 
@@ -682,7 +904,7 @@ void GuardDialog::Show(const Warning& warning)
 		pWinGen->SetWinProc(this);
 	}
 
-	if (warning.alert)
+	if (warning.alert || warning.claimPrompt)
 	{
 		SetText(kTitleID, warning.title);
 		ShowOwner(warning.text, kAlertSpare);
@@ -718,6 +940,10 @@ void GuardDialog::Show(const Warning& warning)
 	if (warning.alert)
 	{
 		Log::Line("Showing the launcher's alert: " + warning.title);
+	}
+	else if (warning.claimPrompt)
+	{
+		Log::Line("Asking the player whether to claim the city: " + warning.text);
 	}
 	else
 	{
@@ -768,6 +994,27 @@ bool GuardDialog::DoWinMsg(cIGZWin* pSender, uint32_t dwMessageID, uint32_t data
 
 bool GuardDialog::Click(uint32_t buttonID)
 {
+	// The prompt to claim the city has the warning's buttons, as "Claim it" and "Not now"
+	if (shownClaimPrompt)
+	{
+		switch (buttonID)
+		{
+		case kBackButtonID:
+			Log::Line("The player chose to claim the city, so it's saved now");
+			autosavePath = shownClaimPrompt->path;
+			autosaveInterval = static_cast<ULONGLONG>((std::max)(shownClaimPrompt->minutes, 0)) * 60 * 1000;
+			autosavePlayed = 0;
+			autosaveNow = true;
+			Close();
+			return true;
+		case kStayButtonID:
+			Log::Line("The player chose not to claim the city now");
+			Close();
+			return true;
+		}
+		return false;
+	}
+
 	switch (buttonID)
 	{
 	case kBackButtonID:

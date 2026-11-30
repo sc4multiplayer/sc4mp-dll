@@ -120,6 +120,15 @@ public:
 	// The launcher replaced the savegame of a city at tile `x`, `z` in the open city's region (`path` is the open city's savegame)
 	using NeighborSavedHandler = std::function<void(const std::string& path, int32_t x, int32_t z)>;
 	void SetNeighborSavedHandler(NeighborSavedHandler handler);
+	// Called on the bridge thread when the launcher says to save the city saved at `path` every `minutes` minutes (0 for
+	// never), and right away with `now` (eg. a city the player just established, to claim it). Set it before Start().
+	using AutosaveHandler = std::function<void(const std::string& path, int32_t minutes, bool now)>;
+	void SetAutosaveHandler(AutosaveHandler handler);
+
+	// Called on the bridge thread when the launcher says to ask the player whether to claim the city saved at `path`, whose last
+	// mayor's claim expired, and then save it every `minutes` minutes (0 for never). Set it before Start().
+	using ClaimPromptHandler = std::function<void(const std::string& path, const std::string& title, const std::string& text, int32_t minutes)>;
+	void SetClaimPromptHandler(ClaimPromptHandler handler);
 
 	// Called on the bridge thread when the launcher can't be reached after it was connected (eg. it was closed), once until it
 	// connects again. Set it before Start().
@@ -152,6 +161,8 @@ private:
 	ProgressHandler progressHandler;
 	GuardHandler guardHandler;
 	ClaimHandler claimHandler;
+	AutosaveHandler autosaveHandler;
+	ClaimPromptHandler claimPromptHandler;
 	TakeoverHandler takeoverHandler;
 	NeighborConnectionsHandler neighborConnectionsHandler;
 	NeighborDealsHandler neighborDealsHandler;

@@ -162,6 +162,16 @@ void Bridge::SetNeighborSavedHandler(NeighborSavedHandler handler)
 	neighborSavedHandler = std::move(handler);
 }
 
+void Bridge::SetAutosaveHandler(AutosaveHandler handler)
+{
+	autosaveHandler = std::move(handler);
+}
+
+void Bridge::SetClaimPromptHandler(ClaimPromptHandler handler)
+{
+	claimPromptHandler = std::move(handler);
+}
+
 void Bridge::SetLostHandler(LostHandler handler)
 {
 	lostHandler = std::move(handler);
@@ -460,6 +470,26 @@ void Bridge::HandleLine(const std::string& line)
 		if (claimHandler)
 		{
 			claimHandler(false, message["owner"], message["city"], message["path"]);
+		}
+	}
+	else if (type == "autosave")
+	{
+		// The open city is the player's, so it's saved every so often
+		Log::Line("Launcher (autosave): " + message["path"] + " every " + message["minutes"] + " minutes" + (message["now"] == "true" ? ", and now" : ""));
+
+		if (autosaveHandler)
+		{
+			autosaveHandler(message["path"], std::atoi(message["minutes"].c_str()), message["now"] == "true");
+		}
+	}
+	else if (type == "claim_prompt")
+	{
+		// The open city's last mayor's claim expired, so the player is asked whether to claim it
+		Log::Line("Launcher (claim prompt): " + message["path"]);
+
+		if (claimPromptHandler)
+		{
+			claimPromptHandler(message["path"], message["title"], message["text"], std::atoi(message["minutes"].c_str()));
 		}
 	}
 	else if (type == "takeover")

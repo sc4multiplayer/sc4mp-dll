@@ -29,6 +29,7 @@ class GuardDialog final : public cRZBaseSystemService, private cIGZWinProc
 public:
 	using ParentFunction = std::function<cIGZWin*()>;
 	using SyncedFunction = std::function<void(const std::string& hashcode)>;
+	using AutosavingFunction = std::function<void()>;
 
 	GuardDialog();
 
@@ -38,6 +39,9 @@ public:
 	// Called on the game thread with what `PostSynced` posted, once everything posted before it has been done
 	void SetSyncedHandler(SyncedFunction handler);
 	void Stop();
+
+	// Called on the game thread just before the city is autosaved, so the player can be told why the game pauses for a moment
+	void SetAutosavingHandler(AutosavingFunction handler);
 
 	// Shows the warning for the city saved at `path`, if it's still the open city by then. Safe to call from any thread.
 	void Post(const std::string& owner, const std::string& city, const std::string& path);
@@ -79,6 +83,12 @@ public:
 	// the game crash. On the game thread only.
 	template <typename Function>
 	bool GuardedCall(const char* what, Function& function);
+	// Asks the player whether to claim the city saved at `path`, if it's still the open city by then (see `Warning`). Safe to call from any thread.
+	void PostClaimPrompt(const std::string& path, const std::string& title, const std::string& text, int32_t minutes);
+
+	// Saves the city saved at `path` every `minutes` minutes (0 for never), while it's the open city, and on the next frame
+	// with `now`, without the game's save notice, when the launcher says it's the player's. Safe to call from any thread.
+	void PostAutosave(const std::string& path, int32_t minutes, bool now);
 
 	// Shows the warning right away if the city saved at `path`, which just opened, is in the launcher's list, so it
 	// comes before the game's own prompts (eg. to reconcile the edges). Called on the game thread.
@@ -110,6 +120,11 @@ private:
 		bool alert = false;
 		std::string title;
 		std::string text;
+
+		// Or the prompt to claim the open city, whose last mayor's claim expired, in the same kind of dialog with "Claim it" and "Not now":
+		// claimed, it's saved right away, then every `minutes` minutes (0 for never)
+		bool claimPrompt = false;
+		int32_t minutes = 0;
 	};
 
 	bool DoWinProcMessage(cIGZWin* pWin, cGZMessage& msg) override;
@@ -135,6 +150,20 @@ private:
 	void CancelDuplicateDeals();
 	void ShiftDealDates(cISC4City* pCity, cISC4NeighborDeal* pDeal);
 	void RegisterAdviceCommands();
+	void Autosave();
+	void ShowAutosaveNotice();
+
+public:
+	// Called on the game thread when the game starts saving the open city
+	void CitySaving();
+
+	// Called on the game thread when the game has saved the open city, so the autosave notice goes once it's been read
+	void CitySaved();
+
+	// Removes the autosave notice, eg. when the city closes. On the game thread.
+	void HideAutosaveNotice();
+
+private:
 	void Close();
 	bool Click(uint32_t buttonID);
 	void StartDragging(int32_t x, int32_t y);
@@ -155,6 +184,7 @@ private:
 
 	ParentFunction getParent;
 	SyncedFunction syncedHandler;
+	AutosavingFunction autosavingHandler;
 	bool started = false;
 	bool closeRequested = false;	// a button was clicked; the warning is removed on the next frame, outside the click
 	bool exitRequested = false;	// "Back to region" was clicked; the game is asked on the next frame, outside the click
@@ -169,6 +199,7 @@ private:
 	std::optional<Warning> pendingWarning;
 	std::deque<Warning> alerts;	// waiting to be shown, one at a time
 	std::optional<Warning> shownAlert;	// the alert shown, if any
+	std::optional<Warning> shownClaimPrompt;	// the prompt to claim the open city, if it's shown
 	std::vector<Warning> claims;	// the launcher's list of cities that belong to other mayors
 	std::string takeoverPath;	// the city the launcher said the player is taking over, until the next frame
 	std::string takeoverMayor;
@@ -189,6 +220,22 @@ private:
 	int32_t declinableDealsZ = 0;
 	int32_t declinableDealsSize = 1;
 	void* registeredAdvisorSystem = nullptr;	// the advisor system the advice script's command was added to
+	std::optional<std::string> postedAutosavePath;	// what the launcher said about autosaving, until the next frame
+	int32_t postedAutosaveMinutes = 0;
+	bool postedAutosaveNow = false;
+
+	std::string autosavePath;	// the city autosaved, while it's the open city
+	ULONGLONG autosaveInterval = 0;	// in milliseconds, 0 for never
+	ULONGLONG autosavePlayed = 0;	// milliseconds the city was open (paused or not) since it was last saved
+	ULONGLONG autosaveLastTick = 0;
+	bool autosaveNow = false;
+	ULONGLONG autosaveSaveAt = 0;	// when to save, once the notice is drawn
+	bool autosaveSaving = false;	// the game is saving the city for the autosave
+	ULONGLONG autosaveRequestedAt = 0;	// when the game was asked to save it, until it starts
+	cIGZWin* pAutosaveWin = nullptr;	// the notice, while it's shown
+	cIGZWin* pAutosaveParent = nullptr;
+	ULONGLONG autosaveNoticeShown = 0;
+	ULONGLONG autosaveNoticeHideAt = 0;
 
 	std::string renamedPath;	// the open city's savegame, if its mayor name was set, so it's set once per open
 
