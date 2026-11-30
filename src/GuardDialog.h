@@ -87,7 +87,7 @@ public:
 	// Asks the player whether to claim the city saved at `path`, if it's still the open city by then (see `Warning`). Safe to call from any thread.
 	void PostClaimPrompt(const std::string& path, const std::string& title, const std::string& text, int32_t minutes);
 
-	// Saves the city saved at `path` every `minutes` minutes of play (0 for never), while it's the open city, and on the next frame
+	// Saves the city saved at `path` every `minutes` minutes (0 for never), while it's the open city, and on the next frame
 	// with `now`, without the game's save notice, when the launcher says it's the player's. Safe to call from any thread.
 	void PostAutosave(const std::string& path, int32_t minutes, bool now);
 
@@ -123,7 +123,7 @@ private:
 		std::string text;
 
 		// Or the prompt to claim the open city, whose last mayor's claim expired, in the same kind of dialog with "Claim it" and "Not now":
-		// claimed, it's saved right away, then every `minutes` minutes of play (0 for never)
+		// claimed, it's saved right away, then every `minutes` minutes (0 for never)
 		bool claimPrompt = false;
 		int32_t minutes = 0;
 	};
@@ -225,8 +225,8 @@ private:
 	bool postedAutosaveNow = false;
 
 	std::string autosavePath;	// the city autosaved, while it's the open city
-	ULONGLONG autosaveInterval = 0;	// in milliseconds of play, 0 for never
-	ULONGLONG autosavePlayed = 0;	// milliseconds the city was played (not paused) since it was last autosaved
+	ULONGLONG autosaveInterval = 0;	// in milliseconds, 0 for never
+	ULONGLONG autosavePlayed = 0;	// milliseconds the city was open (paused or not) since it was last saved
 	ULONGLONG autosaveLastTick = 0;
 	bool autosaveNow = false;
 	ULONGLONG autosaveSaveAt = 0;	// when to save, once the notice is drawn
