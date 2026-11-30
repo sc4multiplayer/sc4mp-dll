@@ -2112,6 +2112,40 @@ void ChatPanel::AvoidCoveringWindows()
 	int32_t homeTop = 0;
 	GetChipPlace(ChipSpot::Home, homeLeft, homeTop);
 
+	// EXPERIMENT (not for merging): what's under the chip's home, with the chip hidden
+	static ULONGLONG lastExpLog = 0;
+	cIGZWinMgrPtr pExpMgr;
+	if (pExpMgr && now - lastExpLog > 5000)
+	{
+		lastExpLog = now;
+		int32_t viewLeft = 0;
+		int32_t viewTop = 0;
+		GetWindowOrigin(pWin, viewLeft, viewTop);
+		viewLeft -= pWin->GetL();
+		viewTop -= pWin->GetT();
+		pWin->HideWindow();
+		for (int32_t y = 0; y < kChipHeight; y += 8)
+		{
+			for (int32_t x = 0; x < kChipWidth; x += 8)
+			{
+				cIGZWin* pHit = pExpMgr->GetWindowFromPoint(viewLeft + homeLeft + x, viewTop + homeTop + y);
+				std::string chain;
+				for (int depth = 0; pHit && depth < 8; depth++)
+				{
+					chain += " " + ToHex(pHit->GetID()) + "(" + std::to_string(pHit->GetL()) + "," + std::to_string(pHit->GetT()) + " " + std::to_string(pHit->GetW()) + "x" + std::to_string(pHit->GetH()) + (pHit->GetParentWin() == pParent ? " view-child" : "") + ")";
+					if (pHit == pParent)
+					{
+						break;
+					}
+					pHit = pHit->GetParentWin();
+				}
+				Log::Line("EXP under chip " + std::to_string(x) + "," + std::to_string(y) + ":" + chain);
+			}
+		}
+		pWin->ShowWindow();
+		Log::Line("EXP view " + std::to_string(parentWidth) + "x" + std::to_string(parentHeight) + ", chip home " + std::to_string(homeLeft) + "," + std::to_string(homeTop));
+	}
+
 	ChipSpot wanted = ChipSpot::Home;
 	int32_t wantedBottom = coverBottom;
 	cIGZWin* pCover = GetCoveringWindow(homeLeft, homeTop);
