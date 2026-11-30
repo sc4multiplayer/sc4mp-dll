@@ -17,6 +17,7 @@ UI_FILES = {
 	"GuardDialog.ui": (0xC0E6A1C5, 0x5D2C7E43),
 	"AlertDialog.ui": (0xC0E6A1C5, 0x5D2C7E44),
 	"AutosaveDialog.ui": (0xC0E6A1C5, 0x5D2C7E45),
+	"ClaimDialog.ui": (0xC0E6A1C5, 0x5D2C7E46),
 }
 
 UI_TYPE = 0x00000000

@@ -67,6 +67,11 @@ public:
 	using AutosaveHandler = std::function<void(const std::string& path, int32_t minutes, bool now)>;
 	void SetAutosaveHandler(AutosaveHandler handler);
 
+	// Called on the bridge thread when the launcher says to ask the player whether to claim the city saved at `path`, whose last
+	// mayor's claim expired, and then save it every `minutes` minutes (0 for never). Set it before Start().
+	using ClaimPromptHandler = std::function<void(const std::string& path, const std::string& title, const std::string& text, int32_t minutes)>;
+	void SetClaimPromptHandler(ClaimPromptHandler handler);
+
 	// Called on the bridge thread when the launcher can't be reached after it was connected (eg. it was closed), once until it
 	// connects again. Set it before Start().
 	using LostHandler = std::function<void()>;
@@ -99,6 +104,7 @@ private:
 	GuardHandler guardHandler;
 	ClaimHandler claimHandler;
 	AutosaveHandler autosaveHandler;
+	ClaimPromptHandler claimPromptHandler;
 	TakeoverHandler takeoverHandler;
 	AlertHandler alertHandler;
 	LostHandler lostHandler;

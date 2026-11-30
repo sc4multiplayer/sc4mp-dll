@@ -45,6 +45,9 @@ public:
 	// Safe to call from any thread.
 	void PostTakeover(const std::string& path, const std::string& mayor);
 
+	// Asks the player whether to claim the city saved at `path`, if it's still the open city by then (see `Warning`). Safe to call from any thread.
+	void PostClaimPrompt(const std::string& path, const std::string& title, const std::string& text, int32_t minutes);
+
 	// Saves the city saved at `path` every `minutes` minutes of play (0 for never), while it's the open city, and on the next frame
 	// with `now`, without the game's save notice, when the launcher says it's the player's. Safe to call from any thread.
 	void PostAutosave(const std::string& path, int32_t minutes, bool now);
@@ -79,6 +82,11 @@ private:
 		bool alert = false;
 		std::string title;
 		std::string text;
+
+		// Or the prompt to claim the open city, whose last mayor's claim expired, in the same kind of dialog with "Claim it" and "Not now":
+		// claimed, it's saved right away, then every `minutes` minutes of play (0 for never)
+		bool claimPrompt = false;
+		int32_t minutes = 0;
 	};
 
 	bool DoWinProcMessage(cIGZWin* pWin, cGZMessage& msg) override;
@@ -125,6 +133,7 @@ private:
 	std::optional<Warning> pendingWarning;
 	std::deque<Warning> alerts;	// waiting to be shown, one at a time
 	std::optional<Warning> shownAlert;	// the alert shown, if any
+	std::optional<Warning> shownClaimPrompt;	// the prompt to claim the open city, if it's shown
 	std::vector<Warning> claims;	// the launcher's list of cities that belong to other mayors
 	std::string takeoverPath;	// the city the launcher said the player is taking over, until the next frame
 	std::string takeoverMayor;

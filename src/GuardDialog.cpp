@@ -31,6 +31,7 @@ static constexpr uint32_t kDialogGroup = 0xC0E6A1C5;
 static constexpr uint32_t kDialogInstance = 0x5D2C7E43;
 static constexpr uint32_t kAlertInstance = 0x5D2C7E44;	// ui/AlertDialog.ui: the same dialog with one OK button, for the launcher's alerts
 static constexpr uint32_t kTitleID = 0x7B3E9AC3;
+static constexpr uint32_t kClaimInstance = 0x5D2C7E46;	// ui/ClaimDialog.ui: the same dialog with "Claim it" and "Not now", for the prompt to claim the open city
 static constexpr uint32_t kAutosaveInstance = 0x5D2C7E45;	// ui/AutosaveDialog.ui: the notice shown while the city is autosaved
 static constexpr uint32_t kAutosaveID = 0x7B3E9AE1;
 static constexpr ULONGLONG kAutosaveNoticeLead = 300;	// milliseconds the notice is up before the game pauses to save, so it's drawn first
@@ -214,6 +215,19 @@ void GuardDialog::PostTakeover(const std::string& path, const std::string& mayor
 	takeoverMayor = mayor;
 }
 
+void GuardDialog::PostClaimPrompt(const std::string& path, const std::string& title, const std::string& text, int32_t minutes)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+
+	Warning prompt;
+	prompt.claimPrompt = true;
+	prompt.path = path;
+	prompt.title = title;
+	prompt.text = text;
+	prompt.minutes = minutes;
+	pendingWarning = prompt;
+}
+
 void GuardDialog::SetAutosavingHandler(AutosavingFunction handler)
 {
 	autosavingHandler = std::move(handler);
@@ -392,6 +406,7 @@ void GuardDialog::Detach()
 		alerts.push_front(*shownAlert);
 	}
 	shownAlert.reset();
+	shownClaimPrompt.reset();
 	closeRequested = false;
 	waitingForGame = false;
 	StopDragging();
@@ -612,6 +627,11 @@ void GuardDialog::Show(const Warning& warning)
 	{
 		instance = kAlertInstance;
 	}
+	else if (warning.claimPrompt)
+	{
+		instance = kClaimInstance;
+		shownClaimPrompt = warning;
+	}
 	cGZPersistResourceKey key(0x00000000, kDialogGroup, instance);
 	cIGZWin* pNewWin = nullptr;
 
@@ -639,7 +659,7 @@ void GuardDialog::Show(const Warning& warning)
 		pWinGen->SetWinProc(this);
 	}
 
-	if (warning.alert)
+	if (warning.alert || warning.claimPrompt)
 	{
 		SetText(kTitleID, warning.title);
 		ShowOwner(warning.text, kAlertSpare);
@@ -675,6 +695,10 @@ void GuardDialog::Show(const Warning& warning)
 	if (warning.alert)
 	{
 		Log::Line("Showing the launcher's alert: " + warning.title);
+	}
+	else if (warning.claimPrompt)
+	{
+		Log::Line("Asking the player whether to claim the city: " + warning.text);
 	}
 	else
 	{
@@ -725,6 +749,27 @@ bool GuardDialog::DoWinMsg(cIGZWin* pSender, uint32_t dwMessageID, uint32_t data
 
 bool GuardDialog::Click(uint32_t buttonID)
 {
+	// The prompt to claim the city has the warning's buttons, as "Claim it" and "Not now"
+	if (shownClaimPrompt)
+	{
+		switch (buttonID)
+		{
+		case kBackButtonID:
+			Log::Line("The player chose to claim the city, so it's saved now");
+			autosavePath = shownClaimPrompt->path;
+			autosaveInterval = static_cast<ULONGLONG>((std::max)(shownClaimPrompt->minutes, 0)) * 60 * 1000;
+			autosavePlayed = 0;
+			autosaveNow = true;
+			Close();
+			return true;
+		case kStayButtonID:
+			Log::Line("The player chose not to claim the city now");
+			Close();
+			return true;
+		}
+		return false;
+	}
+
 	switch (buttonID)
 	{
 	case kBackButtonID:
