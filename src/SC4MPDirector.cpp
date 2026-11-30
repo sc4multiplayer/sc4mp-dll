@@ -157,6 +157,7 @@ public:
 			}
 		});
 		bridge.SetAutosaveHandler([this](const std::string& path, int32_t minutes, bool now) { guard.PostAutosave(path, minutes, now); });
+		bridge.SetClaimPromptHandler([this](const std::string& path, const std::string& title, const std::string& text, int32_t minutes) { guard.PostClaimPrompt(path, title, text, minutes); });
 		guard.SetAutosavingHandler([this]() { chat.PostProgress("Autosaving..."); });	// the last line of the chat until the launcher has pushed it
 
 		// Without the launcher, saves don't reach the server, so say so in the panel's status, in chat and in an alert. The launcher
