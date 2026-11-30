@@ -12,7 +12,6 @@
 #include "cISC4App.h"
 #include "cISC4City.h"
 #include "cISC4DisasterLayer.h"
-#include "cISC4Simulator.h"
 #include "cRZAutoRefCount.h"
 #include "cRZBaseString.h"
 #include "cRZCOMDllDirector.h"
@@ -251,7 +250,7 @@ static bool IsDisasterOngoing(cISC4City* pCity)
 	return pDisasterLayer && pDisasterLayer->IsADisasterOngoing();
 }
 
-// Saves the open city when it's due (see `PostAutosave`): after enough time played, not paused, and only while nothing modal (eg. a
+// Saves the open city when it's due (see `PostAutosave`): after enough time with it open, paused or not (players build while it's paused), and only while nothing modal (eg. a
 // dialog of the game's) is open and there's no disaster, since the game can't save then
 void GuardDialog::Autosave()
 {
@@ -271,11 +270,7 @@ void GuardDialog::Autosave()
 		return;
 	}
 
-	cISC4SimulatorPtr pSimulator;
-	if (pSimulator && !pSimulator->IsAnyPaused())
-	{
-		autosavePlayed += elapsed;
-	}
+	autosavePlayed += elapsed;
 
 	// The notice first, then the save once it's been drawn, since the game doesn't draw while it saves
 	if (autosaveSaveAt)
