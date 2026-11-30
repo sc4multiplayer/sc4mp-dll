@@ -132,6 +132,7 @@ private:
 		Bridge::NeighborDeals deals;
 	};
 	void ApplyNeighborDeals(const PendingDeals& pending);
+	void CancelDuplicateDeals();
 	void ShiftDealDates(cISC4City* pCity, cISC4NeighborDeal* pDeal);
 	void RegisterAdviceCommands();
 	void Close();
