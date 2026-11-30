@@ -2155,9 +2155,9 @@ void ChatPanel::AvoidCoveringWindows()
 	{
 		wanted = ChipSpot::Corner;
 		wantedBottom = compassBottom + 8;
-		if (pCover)
+		if (pCover && pCover->GetT() + pCover->GetH() + 8 > wantedBottom)
 		{
-			wantedBottom = std::max(wantedBottom, pCover->GetT() + pCover->GetH() + 8);
+			wantedBottom = pCover->GetT() + pCover->GetH() + 8;
 		}
 		if (wantedBottom + kChipHeight <= parentHeight - kChipBottomMargin && !GetCoveringWindow(homeLeft, wantedBottom))
 		{
