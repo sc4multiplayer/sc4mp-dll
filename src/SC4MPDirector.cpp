@@ -228,6 +228,7 @@ public:
 			break;
 		case kSC4MessagePreSave:
 			SendCityEvent("pre_save", "Saving city");
+			guard.CitySaving();
 			break;
 		case kSC4MessagePostSave:
 			SendCityEvent("saved", "Saved city");
