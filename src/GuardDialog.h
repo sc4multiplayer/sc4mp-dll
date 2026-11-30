@@ -47,12 +47,11 @@ public:
 	// game thread.
 	void ReportMeltdown();
 
-	// Called on the game thread when a disaster starts in the open city (see `ReportDisaster`)
+	// Called on the game thread when a disaster starts in the open city (see `CheckDisasters`)
 	void SetDisasterHandler(DisasterFunction handler);
 
-	// A disaster (eg. "tornado") started in the open city: the advice script's trigger for the game's disaster event says so. On the
-	// game thread.
-	void ReportDisaster(const std::string& disaster);
+	static constexpr size_t kDisasterCount = 8;	// the disasters the other mayors hear about (kDisasters in GuardDialog.cpp)
+
 	void Stop();
 
 	// Shows the warning for the city saved at `path`, if it's still the open city by then. Safe to call from any thread.
@@ -158,6 +157,8 @@ private:
 	void ApplyNeighborDeals(const PendingDeals& pending);
 	void WarnOfMeltdown(const std::string& mayor, const std::string& city);
 	void WarnOfDisaster(const std::string& mayor, const std::string& city, const std::string& disaster, const std::string& text);
+	void CheckDisasters();
+	void ReportDisaster(const std::string& disaster);
 	void CancelDuplicateDeals();
 	void ShiftDealDates(cISC4City* pCity, cISC4NeighborDeal* pDeal);
 	void RegisterAdviceCommands();
@@ -207,6 +208,8 @@ private:
 	std::vector<Bridge::NeighborAdvice> neighborAdvices;	// what the advisors say once they're built
 	std::vector<PendingDeals> neighborDeals;	// neighbours' new and cancelled deals, until the next frame
 	std::vector<std::pair<std::string, std::string>> neighborMeltdowns;	// the mayor and city of each nuclear meltdown elsewhere, until the next frame
+	cISC4City* disasterCity = nullptr;	// the city whose disasters are counted, to tell when another one opens
+	int32_t disasterCounts[kDisasterCount] = {};	// how many of each disaster were under way in it at the last frame
 	std::vector<std::vector<std::string>> neighborDisasters;	// the mayor, city, disaster and its name of each disaster elsewhere, until the next frame
 	std::string savedNeighborsPath;	// the open city, and the cities in its region whose savegames were replaced, until the next frame
 	std::vector<std::pair<int32_t, int32_t>> savedNeighborTiles;

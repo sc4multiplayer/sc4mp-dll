@@ -15,6 +15,8 @@
 #include "cISC4AdvisorSystem.h"
 #include "cISC4App.h"
 #include "cISC4City.h"
+#include "cISC4DisasterLayer.h"
+#include "cISC4DisasterManager.h"
 #include "cISC4OrdinanceSimulator.h"
 #include "cISCLua.h"
 #include "SCLuaUtil.h"
@@ -57,8 +59,24 @@ static constexpr uint32_t kNeighborDealRemovedEvent = 0x53882D46;
 static constexpr uint32_t kNeighborMeltdownEvent = 0x66C28069;	// ui/NeighborAdvice.lua: a nuclear power plant exploded in another mayor's city
 static constexpr uint32_t kNeighborDisasterEvent = 0x36B25683;	// ui/NeighborAdvice.lua: a disaster started in another mayor's city in the region
 
-// The disasters the advice script reports, each with its own command (game.sc4mp_report_<disaster>), since the commands can't read arguments
-static constexpr const char* kDisasters[] = { "fire", "tornado", "earthquake", "volcano", "meteor", "ufo", "robot", "riot" };
+// The disasters that the other mayors hear about, and the IDs of their disaster managers (the advice scripts' disaster_ids). The game's
+// disaster events don't reach the advice scripts or a DLL for disasters the player starts, so the managers are watched instead.
+struct Disaster
+{
+	const char* name;
+	uint32_t id;
+};
+static constexpr Disaster kDisasters[] = {
+	{ "fire", 0x621CDA33 },
+	{ "tornado", 0x02963821 },
+	{ "earthquake", 0x42963812 },
+	{ "volcano", 0xC4C90997 },
+	{ "meteor", 0x6A6D0EE7 },
+	{ "ufo", 0xE2963828 },
+	{ "robot", 0xCA9C3DA7 },
+	{ "riot", 0xCA380B06 },
+};
+static_assert(sizeof(kDisasters) / sizeof(kDisasters[0]) == GuardDialog::kDisasterCount, "A count for each disaster");
 static constexpr uint32_t kNuclearFreeZoneOrdinance = 0xE0D0722E;	// the game's Nuclear Free Zone ordinance (ordinance_ids.ORDINANCE_NUKEFREE in its advice scripts)
 
 // How long each kind of advice waits before it's shown again, so a neighbour saving again and again doesn't keep bringing up advisors
@@ -183,22 +201,6 @@ static int32_t ReportMeltdownCommand(lua_State* pState)
 	}
 	return 0;
 }
-
-// game.sc4mp_report_<disaster>(), the triggers of advice that's never shown, for the game's disaster events (natural and started by the
-// player). They return nothing, so the advice's trigger is false.
-template <size_t Disaster>
-static int32_t ReportDisasterCommand(lua_State* pState)
-{
-	if (spGuardDialog)
-	{
-		auto report = [&]() { spGuardDialog->ReportDisaster(kDisasters[Disaster]); };
-		spGuardDialog->GuardedCall("reporting the disaster", report);
-	}
-	return 0;
-}
-
-static constexpr int32_t (*kReportDisasterCommands[])(lua_State*) = { ReportDisasterCommand<0>, ReportDisasterCommand<1>, ReportDisasterCommand<2>, ReportDisasterCommand<3>, ReportDisasterCommand<4>, ReportDisasterCommand<5>, ReportDisasterCommand<6>, ReportDisasterCommand<7> };
-static_assert(sizeof(kReportDisasterCommands) / sizeof(kReportDisasterCommands[0]) == sizeof(kDisasters) / sizeof(kDisasters[0]), "A command for each disaster");
 
 // game.sc4mp_nuclear_free_zone(), which the nuclear meltdown advice's link runs
 static int32_t NuclearFreeZoneCommand(lua_State* pState)
@@ -624,6 +626,9 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 		auto warn = [&]() { WarnOfDisaster(disaster[0], disaster[1], disaster[2], disaster[3]); };
 		GuardedCall("warning of the disaster", warn);
 	}
+
+	auto checkDisasters = [&]() { CheckDisasters(); };
+	GuardedCall("checking for disasters", checkDisasters);
 
 	// After all of the above, which the launcher posted before these
 	for (const std::string& hashcode : newSyncedHashcodes)
@@ -1611,12 +1616,6 @@ void GuardDialog::RegisterAdviceCommands()
 	Log::Line("Registered game.sc4mp_nuclear_free_zone: " + std::to_string(static_cast<int32_t>(nuclearStatus)));
 	SCLuaUtil::RegisterLuaFunctionStatus meltdownStatus = SCLuaUtil::RegisterLuaFunction(pAdvisorSystem, "game", "sc4mp_report_meltdown", ReportMeltdownCommand);
 	Log::Line("Registered game.sc4mp_report_meltdown: " + std::to_string(static_cast<int32_t>(meltdownStatus)));
-	for (size_t i = 0; i < sizeof(kDisasters) / sizeof(kDisasters[0]); i++)
-	{
-		std::string name = std::string("sc4mp_report_") + kDisasters[i];
-		SCLuaUtil::RegisterLuaFunctionStatus disasterStatus = SCLuaUtil::RegisterLuaFunction(pAdvisorSystem, "game", name.c_str(), kReportDisasterCommands[i]);
-		Log::Line("Registered game." + name + ": " + std::to_string(static_cast<int32_t>(disasterStatus)));
-	}
 	if (status == SCLuaUtil::RegisterLuaFunctionStatus::Ok)
 	{
 		registeredAdvisorSystem = pAdvisorSystem;
@@ -1667,6 +1666,41 @@ void GuardDialog::WarnOfDisaster(const std::string& mayor, const std::string& ci
 void GuardDialog::SetDisasterHandler(DisasterFunction handler)
 {
 	disasterHandler = std::move(handler);
+}
+
+// Reports each disaster that started in the open city since the last frame: one of a kind more than before. The counts of the city
+// that was just opened are only noted, so a disaster already under way isn't reported again.
+void GuardDialog::CheckDisasters()
+{
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp->GetCity();
+	cISC4DisasterLayer* pLayer = nullptr;
+	if (pCity && pCity->GetEstablished())
+	{
+		pLayer = pCity->GetDisasterLayer();
+	}
+	if (!pLayer)
+	{
+		disasterCity = nullptr;
+		return;
+	}
+
+	bool opened = pCity != disasterCity;
+	disasterCity = pCity;
+	for (size_t i = 0; i < kDisasterCount; i++)
+	{
+		int32_t count = 0;
+		cISC4DisasterManager* pManager = pLayer->GetDisasterManager(kDisasters[i].id);
+		if (pManager)
+		{
+			count = pManager->GetActiveInstanceCount();
+		}
+		if (!opened && count > disasterCounts[i])
+		{
+			ReportDisaster(kDisasters[i].name);
+		}
+		disasterCounts[i] = count;
+	}
 }
 
 void GuardDialog::ReportDisaster(const std::string& disaster)
