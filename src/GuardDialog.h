@@ -87,6 +87,16 @@ private:
 	void Show(const Warning& warning);
 	void TakeOver(const std::string& path, const std::string& mayor);
 	void Autosave();
+	void ShowAutosaveNotice();
+
+public:
+	// Called on the game thread when the game has saved the open city, so the autosave notice goes once it's been read
+	void CitySaved();
+
+	// Removes the autosave notice, eg. when the city closes. On the game thread.
+	void HideAutosaveNotice();
+
+private:
 	void Close();
 	bool Click(uint32_t buttonID);
 	void StartDragging(int32_t x, int32_t y);
@@ -127,6 +137,12 @@ private:
 	ULONGLONG autosavePlayed = 0;	// milliseconds the city was played (not paused) since it was last autosaved
 	ULONGLONG autosaveLastTick = 0;
 	bool autosaveNow = false;
+	ULONGLONG autosaveSaveAt = 0;	// when to save, once the notice is drawn
+	bool autosaveSaving = false;	// the game is saving the city for the autosave
+	cIGZWin* pAutosaveWin = nullptr;	// the notice, while it's shown
+	cIGZWin* pAutosaveParent = nullptr;
+	ULONGLONG autosaveNoticeShown = 0;
+	ULONGLONG autosaveNoticeHideAt = 0;
 
 	std::string renamedPath;	// the open city's savegame, if its mayor name was set, so it's set once per open
 

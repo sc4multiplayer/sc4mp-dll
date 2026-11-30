@@ -193,9 +193,11 @@ public:
 			break;
 		case kSC4MessagePostSave:
 			SendCityEvent("saved", "Saved city");
+			guard.CitySaved();
 			break;
 		case kSC4MessagePreCityShutdown:
 			guard.Detach();
+			guard.HideAutosaveNotice();
 			chat.Detach();
 			SendCityEvent("city_exited", "Exiting city");
 			break;
