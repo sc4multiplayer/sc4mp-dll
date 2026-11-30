@@ -1664,8 +1664,12 @@ void ChatPanel::AddDayDivider(int64_t time)
 	int32_t dashWidth = Text::EstimateWidth(L"-");
 	if (dashWidth > 0)
 	{
-		size_t dashes = static_cast<size_t>(std::max(0, (GetLineWidth() - Text::EstimateWidth(text)) / dashWidth / 2 - 1));
-		text = std::wstring(dashes, L'-') + text + std::wstring(dashes, L'-');
+		int32_t dashes = (GetLineWidth() - Text::EstimateWidth(text)) / dashWidth / 2 - 1;
+		if (dashes < 0)
+		{
+			dashes = 0;
+		}
+		text = std::wstring(static_cast<size_t>(dashes), L'-') + text + std::wstring(static_cast<size_t>(dashes), L'-');
 	}
 
 	Line divider;

@@ -348,7 +348,7 @@ void Bridge::HandleLine(const std::string& line)
 		// Also kept in the chat panel, since the message box goes away
 		if (notifyHandler)
 		{
-			notifyHandler(text, false, std::string(), message["color"], false);	// a failed save's color
+			notifyHandler(text, false, std::string(), message["color"], false, 0);	// a failed save's color
 		}
 
 		// Shown in a dialog like the game's, with the launcher's title and body (which can have several lines). Older
