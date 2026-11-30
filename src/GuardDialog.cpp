@@ -15,6 +15,8 @@
 #include "cISC4AdvisorSystem.h"
 #include "cISC4App.h"
 #include "cISC4City.h"
+#include "cISC4DisasterLayer.h"
+#include "cISC4DisasterInstance.h"
 #include "cISC4OrdinanceSimulator.h"
 #include "cISCLua.h"
 #include "SCLuaUtil.h"
@@ -36,6 +38,7 @@
 #include <iterator>
 #include <list>
 #include <map>
+#include <set>
 #include <vector>
 
 // Sent by Reconcile Edges when it's done (per a decompilation of the Mac build). With the third value set, the open city's regional city builds
@@ -55,6 +58,25 @@ static constexpr uint32_t kNeighborConnectionWaterEvent = 0x5057EB73;
 static constexpr uint32_t kNeighborDealAddedEvent = 0xD3890566;
 static constexpr uint32_t kNeighborDealRemovedEvent = 0x53882D46;
 static constexpr uint32_t kNeighborMeltdownEvent = 0x66C28069;	// ui/NeighborAdvice.lua: a nuclear power plant exploded in another mayor's city
+static constexpr uint32_t kNeighborDisasterEvent = 0x36B25683;	// ui/NeighborAdvice.lua: a disaster started in another mayor's city in the region
+
+// The disasters that the other mayors hear about, by their IDs (the advice scripts' disaster_ids). The game's disaster events don't reach
+// the advice scripts or a DLL for disasters the player starts, so the disaster layer's disasters are watched instead (see `CheckDisasters`).
+struct Disaster
+{
+	const char* name;
+	uint32_t id;
+};
+static constexpr Disaster kDisasters[] = {
+	{ "fire", 0x621CDA33 },
+	{ "tornado", 0x02963821 },
+	{ "earthquake", 0x42963812 },
+	{ "volcano", 0xC4C90997 },
+	{ "meteor", 0x6A6D0EE7 },
+	{ "ufo", 0xE2963828 },
+	{ "robot", 0xCA9C3DA7 },
+	{ "riot", 0xCA380B06 },
+};
 static constexpr uint32_t kNuclearFreeZoneOrdinance = 0xE0D0722E;	// the game's Nuclear Free Zone ordinance (ordinance_ids.ORDINANCE_NUKEFREE in its advice scripts)
 
 // How long each kind of advice waits before it's shown again, so a neighbour saving again and again doesn't keep bringing up advisors
@@ -372,6 +394,13 @@ void GuardDialog::PostNeighborMeltdown(const std::string& mayor, const std::stri
 	neighborMeltdowns.emplace_back(mayor, city);
 }
 
+void GuardDialog::PostNeighborDisaster(const std::string& mayor, const std::string& city, const std::string& disaster, const std::string& text)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+
+	neighborDisasters.push_back({ mayor, city, disaster, text });
+}
+
 void GuardDialog::PostNeighborDeals(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborDeals& deals)
 {
 	std::lock_guard<std::mutex> lock(inboxMutex);
@@ -530,6 +559,7 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	std::vector<Bridge::Connection> newRemovedConnections;
 	std::vector<std::string> newSyncedHashcodes;
 	std::vector<std::pair<std::string, std::string>> newNeighborMeltdowns;
+	std::vector<std::vector<std::string>> newNeighborDisasters;
 	{
 		std::lock_guard<std::mutex> lock(inboxMutex);
 		warning.swap(pendingWarning);
@@ -547,6 +577,7 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 		newRemovedConnections.swap(removedConnections);
 		newSyncedHashcodes.swap(syncedHashcodes);
 		newNeighborMeltdowns.swap(neighborMeltdowns);
+		newNeighborDisasters.swap(neighborDisasters);
 	}
 
 	// Each in a guard, so a fault in the game's code for one of them skips it instead of crashing the game
@@ -589,6 +620,15 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 		auto warn = [&]() { WarnOfMeltdown(meltdown.first, meltdown.second); };
 		GuardedCall("warning of the nuclear meltdown", warn);
 	}
+
+	for (const std::vector<std::string>& disaster : newNeighborDisasters)
+	{
+		auto warn = [&]() { WarnOfDisaster(disaster[0], disaster[1], disaster[2], disaster[3]); };
+		GuardedCall("warning of the disaster", warn);
+	}
+
+	auto checkDisasters = [&]() { CheckDisasters(); };
+	GuardedCall("checking for disasters", checkDisasters);
 
 	// After all of the above, which the launcher posted before these
 	for (const std::string& hashcode : newSyncedHashcodes)
@@ -1600,6 +1640,95 @@ void GuardDialog::WarnOfMeltdown(const std::string& mayor, const std::string& ci
 	globals.emplace_back("sc4mp_meltdown_mayor", mayor);
 	globals.emplace_back("sc4mp_meltdown_city", city);
 	PushAdvice("meltdown", kNeighborMeltdownEvent, globals, false, 0, 0);
+}
+
+// The safety advisor comes up when a disaster started in another mayor's city in the region. Only in an established city. Each kind of
+// disaster waits a while before it can come up again (see `PushAdvice`).
+void GuardDialog::WarnOfDisaster(const std::string& mayor, const std::string& city, const std::string& disaster, const std::string& text)
+{
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp->GetCity();
+	if (!pCity || !pCity->GetEstablished())
+	{
+		Log::Line("No city open for the disaster advice about " + city);
+		return;
+	}
+
+	RegisterAdviceCommands();
+
+	std::vector<std::pair<std::string, std::string>> globals;
+	globals.emplace_back("sc4mp_disaster_mayor", mayor);
+	globals.emplace_back("sc4mp_disaster_city", city);
+	globals.emplace_back("sc4mp_disaster_text", text);
+	PushAdvice("disaster " + disaster, kNeighborDisasterEvent, globals, false, 0, 0);
+}
+
+void GuardDialog::SetDisasterHandler(DisasterFunction handler)
+{
+	disasterHandler = std::move(handler);
+}
+
+// Reports each disaster that started in the open city since the last frame: one the disaster layer has a location for that it didn't
+// have before. The disasters of the city that was just opened are only noted, so one already under way isn't reported again.
+void GuardDialog::CheckDisasters()
+{
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp->GetCity();
+	cISC4DisasterLayer* pLayer = nullptr;
+	if (pCity && pCity->GetEstablished())
+	{
+		pLayer = pCity->GetDisasterLayer();
+	}
+	if (!pLayer)
+	{
+		disasterCity = nullptr;
+		knownDisasters.clear();
+		return;
+	}
+
+	bool opened = pCity != disasterCity;
+	disasterCity = pCity;
+
+	// A disaster can have several locations (eg. a fire that spreads)
+	std::set<cISC4DisasterInstance*> disasters;
+	int32_t count = pLayer->GetDisasterLocationCount();
+	for (int32_t index = 0; index < count; index++)
+	{
+		cISC4DisasterInstance* pDisaster = nullptr;
+		int x = 0;
+		int z = 0;
+		if (pLayer->GetDisasterLocationByIndex(index, &pDisaster, x, z) && pDisaster)
+		{
+			disasters.insert(pDisaster);
+		}
+	}
+
+	for (cISC4DisasterInstance* pDisaster : disasters)
+	{
+		if (opened || knownDisasters.count(pDisaster))
+		{
+			continue;
+		}
+
+		uint32_t id = pDisaster->GetID();
+		for (const Disaster& disaster : kDisasters)
+		{
+			if (disaster.id == id)
+			{
+				ReportDisaster(disaster.name);
+			}
+		}
+	}
+	knownDisasters.swap(disasters);
+}
+
+void GuardDialog::ReportDisaster(const std::string& disaster)
+{
+	Log::Line("A disaster started in the open city: " + disaster);
+	if (disasterHandler)
+	{
+		disasterHandler(disaster);
+	}
 }
 
 void GuardDialog::SetMeltdownHandler(MeltdownFunction handler)

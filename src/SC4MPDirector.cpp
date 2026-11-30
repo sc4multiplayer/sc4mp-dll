@@ -150,6 +150,8 @@ public:
 		bridge.SetNeighborSavedHandler([this](const std::string& path, int32_t x, int32_t z) { guard.PostNeighborSaved(path, x, z); });
 		bridge.SetNeighborMeltdownHandler([this](const std::string& mayor, const std::string& city) { guard.PostNeighborMeltdown(mayor, city); });
 		guard.SetMeltdownHandler([this]() { SendCityEvent("nuclear_meltdown", "A nuclear power plant exploded in"); });	// the launcher tells the other mayors
+		bridge.SetNeighborDisasterHandler([this](const std::string& mayor, const std::string& city, const std::string& disaster, const std::string& text) { guard.PostNeighborDisaster(mayor, city, disaster, text); });
+		guard.SetDisasterHandler([this](const std::string& disaster) { SendCityEvent("disaster", "A disaster started in", "disaster", disaster); });	// the launcher tells the other mayors in the region
 		bridge.SetNeighborDealsHandler([this](const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborDeals& deals)
 		{
 			guard.PostNeighborDeals(path, x, z, title, text, deals);
@@ -291,7 +293,7 @@ private:
 	}
 
 	// Sends an event about the open city. The current city is read from the app, since not every message carries it.
-	void SendCityEvent(const char* type, const char* logText)
+	void SendCityEvent(const char* type, const char* logText, const char* key = nullptr, const std::string& value = "")
 	{
 		cISC4AppPtr pApp;
 		std::string name;
@@ -314,6 +316,10 @@ private:
 		message.Add("type", type);
 		message.Add("name", name);
 		message.Add("path", path);
+		if (key)
+		{
+			message.Add(key, value);	// eg. which disaster
+		}
 		bridge.Send(message);
 	}
 

@@ -8,6 +8,7 @@
 #include <map>
 #include <deque>
 #include <mutex>
+#include <set>
 #include <utility>
 #include <vector>
 #include <optional>
@@ -16,6 +17,7 @@
 
 class cIGZWin;
 class cISC4City;
+class cISC4DisasterInstance;
 class cISC4NeighborDeal;
 
 // A warning shown when the player opens a city that belongs to another mayor, so they know before playing that their
@@ -30,6 +32,7 @@ public:
 	using ParentFunction = std::function<cIGZWin*()>;
 	using SyncedFunction = std::function<void(const std::string& hashcode)>;
 	using MeltdownFunction = std::function<void()>;
+	using DisasterFunction = std::function<void(const std::string& disaster)>;
 
 	GuardDialog();
 
@@ -45,6 +48,10 @@ public:
 	// A nuclear power plant exploded in the open city: the advice script's trigger for the game's own explosion advice says so. On the
 	// game thread.
 	void ReportMeltdown();
+
+	// Called on the game thread when a disaster starts in the open city (see `CheckDisasters`)
+	void SetDisasterHandler(DisasterFunction handler);
+
 	void Stop();
 
 	// Shows the warning for the city saved at `path`, if it's still the open city by then. Safe to call from any thread.
@@ -70,6 +77,7 @@ public:
 	// Brings up the environment advisor on the next frame about a nuclear power plant that exploded in `mayor`'s city `city`. Safe
 	// to call from any thread.
 	void PostNeighborMeltdown(const std::string& mayor, const std::string& city);
+	void PostNeighborDisaster(const std::string& mayor, const std::string& city, const std::string& disaster, const std::string& text);
 
 	// Enacts the Nuclear Free Zone ordinance in the open city (the meltdown advice's link). Called on the game thread.
 	void DeclareNuclearFreeZone();
@@ -148,6 +156,9 @@ private:
 	};
 	void ApplyNeighborDeals(const PendingDeals& pending);
 	void WarnOfMeltdown(const std::string& mayor, const std::string& city);
+	void WarnOfDisaster(const std::string& mayor, const std::string& city, const std::string& disaster, const std::string& text);
+	void CheckDisasters();
+	void ReportDisaster(const std::string& disaster);
 	void CancelDuplicateDeals();
 	void ShiftDealDates(cISC4City* pCity, cISC4NeighborDeal* pDeal);
 	void RegisterAdviceCommands();
@@ -172,6 +183,7 @@ private:
 	ParentFunction getParent;
 	SyncedFunction syncedHandler;
 	MeltdownFunction meltdownHandler;
+	DisasterFunction disasterHandler;
 	bool started = false;
 	bool closeRequested = false;	// a button was clicked; the warning is removed on the next frame, outside the click
 	bool exitRequested = false;	// "Back to region" was clicked; the game is asked on the next frame, outside the click
@@ -196,6 +208,9 @@ private:
 	std::vector<Bridge::NeighborAdvice> neighborAdvices;	// what the advisors say once they're built
 	std::vector<PendingDeals> neighborDeals;	// neighbours' new and cancelled deals, until the next frame
 	std::vector<std::pair<std::string, std::string>> neighborMeltdowns;	// the mayor and city of each nuclear meltdown elsewhere, until the next frame
+	cISC4City* disasterCity = nullptr;	// the city whose disasters are watched, to tell when another one opens
+	std::set<cISC4DisasterInstance*> knownDisasters;	// the disasters under way in it at the last frame
+	std::vector<std::vector<std::string>> neighborDisasters;	// the mayor, city, disaster and its name of each disaster elsewhere, until the next frame
 	std::string savedNeighborsPath;	// the open city, and the cities in its region whose savegames were replaced, until the next frame
 	std::vector<std::pair<int32_t, int32_t>> savedNeighborTiles;
 	std::string removedConnectionsPath;	// the open city, and its end of connections its neighbours removed, until the next frame

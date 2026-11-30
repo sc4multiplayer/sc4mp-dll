@@ -126,6 +126,11 @@ public:
 	using NeighborMeltdownHandler = std::function<void(const std::string& mayor, const std::string& city)>;
 	void SetNeighborMeltdownHandler(NeighborMeltdownHandler handler);
 
+	// A disaster (`disaster`, eg. "tornado", which the advisor names `text`, eg. "a tornado") started in `mayor`'s city `city`, in the
+	// open city's region
+	using NeighborDisasterHandler = std::function<void(const std::string& mayor, const std::string& city, const std::string& disaster, const std::string& text)>;
+	void SetNeighborDisasterHandler(NeighborDisasterHandler handler);
+
 	// Called on the bridge thread when the launcher can't be reached after it was connected (eg. it was closed), once until it
 	// connects again. Set it before Start().
 	using LostHandler = std::function<void()>;
@@ -162,6 +167,7 @@ private:
 	NeighborDealsHandler neighborDealsHandler;
 	NeighborSavedHandler neighborSavedHandler;
 	NeighborMeltdownHandler neighborMeltdownHandler;
+	NeighborDisasterHandler neighborDisasterHandler;
 	NeighborConnectionsRemovedHandler neighborConnectionsRemovedHandler;
 	SyncedHandler syncedHandler;
 	AlertHandler alertHandler;
