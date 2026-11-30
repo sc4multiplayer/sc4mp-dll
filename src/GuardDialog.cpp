@@ -42,9 +42,14 @@
 // its end of every connection its neighbours have to it.
 static constexpr uint32_t kSC4MessageRegionalCityChanged = 0xCA63D517;
 
-// The advice script's events (ui/NeighborAdvice.lua), one per advisor, for a neighbour's new connections. Random IDs, which must not be
-// used by the game or any other plugin.
+// The advice script's events (ui/NeighborAdvice.lua), one per kind of network, for a neighbour's new connections (transportation is for
+// launchers that don't tell them apart). Random IDs, which must not be used by the game or any other plugin.
 static constexpr uint32_t kNeighborConnectionTransportationEvent = 0xB65DD15D;
+static constexpr uint32_t kNeighborConnectionRoadEvent = 0x6142670A;
+static constexpr uint32_t kNeighborConnectionHighwayEvent = 0xD9C12530;
+static constexpr uint32_t kNeighborConnectionRailEvent = 0x8BC0E620;
+static constexpr uint32_t kNeighborConnectionSubwayEvent = 0xF391C64B;
+static constexpr uint32_t kNeighborConnectionMonorailEvent = 0xD829A607;
 static constexpr uint32_t kNeighborConnectionPowerEvent = 0x517687C4;
 static constexpr uint32_t kNeighborConnectionWaterEvent = 0x5057EB73;
 static constexpr uint32_t kNeighborDealAddedEvent = 0xD3890566;
@@ -1155,7 +1160,7 @@ void GuardDialog::BuildNeighborConnections(const std::string& path, const std::v
 	}
 }
 
-// Has the advisor for a neighbour's new connections (transportation, or utilities for power and water) tell the player, with a link
+// Has the advisor for a neighbour's new connections (transportation for roads, highways, rail, subways and monorails, or utilities for power and water) tell the player, with a link
 // that jumps to where one of them comes in and one to the neighbour deals. The advice script shows it when the DLL pushes its event,
 // and fills in the names from the globals set here. Returns false if it couldn't be shown, eg. with an old launcher.
 bool GuardDialog::ShowNeighborAdvice(const Bridge::NeighborAdvice& advice)
@@ -1164,6 +1169,26 @@ bool GuardDialog::ShowNeighborAdvice(const Bridge::NeighborAdvice& advice)
 	if (advice.advisor == "transportation")
 	{
 		eventID = kNeighborConnectionTransportationEvent;
+	}
+	else if (advice.advisor == "road")
+	{
+		eventID = kNeighborConnectionRoadEvent;
+	}
+	else if (advice.advisor == "highway")
+	{
+		eventID = kNeighborConnectionHighwayEvent;
+	}
+	else if (advice.advisor == "rail")
+	{
+		eventID = kNeighborConnectionRailEvent;
+	}
+	else if (advice.advisor == "subway")
+	{
+		eventID = kNeighborConnectionSubwayEvent;
+	}
+	else if (advice.advisor == "monorail")
+	{
+		eventID = kNeighborConnectionMonorailEvent;
 	}
 	else if (advice.advisor == "power")
 	{
