@@ -117,7 +117,7 @@ a.trigger = "1"
 a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
 a.frequency = 1
 a.title = [[text@7bcbb8ab Nuclear Apocalypse in #s@sc4mp_meltdown_city#]]
-a.message = [[text@756b5d16 <img src="sc4://image/46a006b0/37a814c6_Meltdown.png"><p>Mayor, this is a catastrophe! Mayor #s@sc4mp_meltdown_mayor#'s nuclear power plant in #s@sc4mp_meltdown_city# has blown sky high, and the fallout is drifting our way as we speak. Our air, our water, our children! I beg you, declare #city# a <a href="#link_id#game.sc4mp_nuclear_free_zone();game.retire_advice()">Nuclear Free Zone</a> today, before we're next to glow in the dark.]]
+a.message = [[text@756b5d16 <img src="sc4://image/46a006b0/37a814c6_Meltdown.png" align="left">Mayor, this is a catastrophe! Mayor #s@sc4mp_meltdown_mayor#'s nuclear power plant in #s@sc4mp_meltdown_city# has blown sky high, and the fallout is drifting our way as we speak. Our air, our water, our children! I beg you, declare #city# a <a href="#link_id#game.sc4mp_nuclear_free_zone();game.retire_advice()">Nuclear Free Zone</a> today, before we're next to glow in the dark.]]
 a.priority = tuning_constants.ADVICE_PRIORITY_URGENT	-- it pops up on every difficulty
 a.mood = advice_moods.ALARM
 
