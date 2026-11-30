@@ -134,3 +134,24 @@ a.title = [[text@5c3e9a17 Nuclear Meltdown]]
 a.message = [[text@5c3e9a18 A nuclear power plant exploded.]]
 a.priority = tuning_constants.ADVICE_PRIORITY_LOW
 a.mood = advice_moods.ALARM
+
+------------ Advice record ----
+-- Experiment only: report a "meltdown" when the player drops a meteor, or any disaster ends, to test the trigger that reports one
+a = advices : create_advice(hex2dec('0e7a5e01'), nil)
+a.type = advice_types.ENVIRONMENT
+a.event = _combine_guids(_userdisaster_id, disaster_ids.METEOR)
+a.trigger = "game.sc4mp_report_meltdown()"
+a.title = [[text@5c3e9a19 Experiment]]
+a.message = [[text@5c3e9a1a Experiment.]]
+a.priority = tuning_constants.ADVICE_PRIORITY_LOW
+a.mood = advice_moods.ALARM
+
+------------ Advice record ----
+a = advices : create_advice(hex2dec('0e7a5e02'), nil)
+a.type = advice_types.ENVIRONMENT
+a.event = game_events.DISASTER_ENDED
+a.trigger = "game.sc4mp_report_meltdown()"
+a.title = [[text@5c3e9a1b Experiment]]
+a.message = [[text@5c3e9a1c Experiment.]]
+a.priority = tuning_constants.ADVICE_PRIORITY_LOW
+a.mood = advice_moods.ALARM

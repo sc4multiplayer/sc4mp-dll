@@ -106,6 +106,11 @@ public:
 				kSC4MessagePostSave,
 				kSC4MessagePostRegionInit,
 				kSC4MessagePreRegionShutdown,
+				0xCC3298DC,	// Experiment only: a disaster the player started (the advice scripts' _userdisaster_id)
+				0xCA1B1E64,	// kMessageTypeDisasterPeriodStarted (_mtdps_id)
+				0x0A31A2F0,	// game_events.DISASTER_STARTED
+				0xAA31A2F7,	// game_events.DISASTER_ENDED
+				0xAA552F77,	// game_events.NUKE_EXPLOSION
 			};
 
 			for (uint32_t messageID : messageIDs)
@@ -248,6 +253,13 @@ public:
 			break;
 		case kSC4MessagePreRegionShutdown:
 			chat.Detach();
+			break;
+		case 0xCC3298DC:
+		case 0xCA1B1E64:
+		case 0x0A31A2F0:
+		case 0xAA31A2F7:
+		case 0xAA552F77:
+			Log::Line("Experiment: received the game event message " + std::to_string(pStandardMsg->GetType()) + " with " + std::to_string(pStandardMsg->GetData1()) + ", " + std::to_string(pStandardMsg->GetData2()));
 			break;
 		case kGZMessageCheatIssued:
 			CheatIssued(pStandardMsg->GetData1(), static_cast<cIGZString*>(pStandardMsg->GetVoid2()));
