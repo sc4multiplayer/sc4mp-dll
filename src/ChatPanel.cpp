@@ -1,6 +1,7 @@
 #include "ChatPanel.h"
 #include "GZWinInterfaces.h"
 #include "Log.h"
+#include "resource.h"
 #include "Text.h"
 
 #include "cGZMessage.h"
@@ -142,6 +143,8 @@ static constexpr int32_t kNameGap = 4;				// between a player's name and their m
 static constexpr int kMaxWinDepth = 32;	// in case a window's parent chain loops
 
 static const char* const kTitle = "SC4MP Chat";
+static const char* const kWindowTitle = "SimCity 4 Multiplayer";	// the game window's title, followed by the server's name
+static constexpr ULONGLONG kWindowTitleInterval = 2000;	// milliseconds between checks that the game hasn't changed its window's title back
 static const char* const kInputHint = "Press Enter to chat";
 
 // Shortens text to `length` characters, ending it with "..." if it was cut
@@ -544,7 +547,9 @@ bool ChatPanel::OnTick(uint32_t unknown1)
 	{
 		serverName = *newServerName;
 		ShowTitle();
+		windowTitleChecked = 0;	// so the game window's title changes now
 	}
+	ShowWindowTitle();
 
 	if (newStatus)
 	{
@@ -1975,6 +1980,58 @@ void ChatPanel::ShowInput()
 	}
 
 	SetText(kInputID, Text::WideToUtf8(shown + caret));
+}
+
+// The game window's title says it's SC4MP and which server, eg. "SimCity 4 Multiplayer - Classic". Checked every few seconds, in case the
+// game sets its own title again (eg. when it changes the screen mode).
+void ChatPanel::ShowWindowTitle()
+{
+	ULONGLONG now = GetTickCount64();
+	if (!gameWindow || serverName.empty() || now - windowTitleChecked < kWindowTitleInterval)
+	{
+		return;
+	}
+	windowTitleChecked = now;
+
+	HWND window = GetAncestor(gameWindow, GA_ROOT);
+	std::wstring title = Text::Utf8ToWide(std::string(kWindowTitle) + " - " + serverName);
+	wchar_t current[256] = {};
+	GetWindowTextW(window, current, static_cast<int>(std::size(current)));
+	ShowWindowIcon(window);
+	if (title.compare(0, std::size(current) - 1, current) != 0)
+	{
+		if (title != windowTitle)
+		{
+			Log::Line("Game window title: " + std::string(kWindowTitle) + " - " + serverName);	// once, since a window that isn't Unicode never matches a name that isn't ASCII
+		}
+		windowTitle = title;
+		SetWindowTextW(window, title.c_str());
+	}
+}
+
+// The game window's icon is SC4MP's (from the DLL's resources), big for the taskbar and Alt+Tab and small for the title bar, set
+// again if the game set its own
+void ChatPanel::ShowWindowIcon(HWND window)
+{
+	if (!bigIcon)
+	{
+		HMODULE module = nullptr;
+		GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&kWindowTitle), &module);
+		bigIcon = static_cast<HICON>(LoadImageW(module, MAKEINTRESOURCEW(IDI_SC4MP), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0));
+		smallIcon = static_cast<HICON>(LoadImageW(module, MAKEINTRESOURCEW(IDI_SC4MP), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
+		if (!bigIcon || !smallIcon)
+		{
+			Log::Line("Couldn't load the SC4MP icon: " + std::to_string(GetLastError()));
+			return;
+		}
+	}
+
+	if (reinterpret_cast<HICON>(SendMessageW(window, WM_GETICON, ICON_BIG, 0)) != bigIcon)
+	{
+		SendMessageW(window, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(bigIcon));
+		SendMessageW(window, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(smallIcon));
+		Log::Line("Game window icon set");
+	}
 }
 
 void ChatPanel::ShowTitle()

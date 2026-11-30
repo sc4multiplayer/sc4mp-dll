@@ -131,6 +131,8 @@ private:
 	void ShowLines();
 	void ShowInput();
 	void ShowTitle();
+	void ShowWindowTitle();
+	void ShowWindowIcon(HWND window);
 	void ShowStatus();
 	void SetText(uint32_t id, const std::string& text);
 	void SetTip(uint32_t id, const std::string& text);
@@ -196,6 +198,10 @@ private:
 	int32_t resizeHeight = 0;
 	size_t resizeLineCount = 0;
 	HWND gameWindow = nullptr;	// the game's window, from the messages it gets
+	ULONGLONG windowTitleChecked = 0;	// when the game window's title was last checked (see `ShowWindowTitle`)
+	std::wstring windowTitle;	// the title last given to the game window
+	HICON bigIcon = nullptr;	// SC4MP's icon for the game window (see `ShowWindowIcon`), loaded once
+	HICON smallIcon = nullptr;
 
 	std::mutex inboxMutex;
 	std::deque<Notice> inbox;	// lines from the bridge thread, waiting for the next frame
