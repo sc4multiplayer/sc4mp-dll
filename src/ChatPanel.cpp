@@ -142,7 +142,7 @@ static constexpr int32_t kNameGap = 4;				// between a player's name and their m
 static constexpr int kMaxWinDepth = 32;	// in case a window's parent chain loops
 
 static const char* const kTitle = "SC4MP Chat";
-static const char* const kWindowTitle = "SimCity 4 - SC4MP";	// the game window's title, followed by the server's name
+static const char* const kWindowTitle = "SimCity 4 Multiplayer";	// the game window's title, followed by the server's name
 static constexpr ULONGLONG kWindowTitleInterval = 2000;	// milliseconds between checks that the game hasn't changed its window's title back
 static const char* const kInputHint = "Press Enter to chat";
 
@@ -1981,7 +1981,7 @@ void ChatPanel::ShowInput()
 	SetText(kInputID, Text::WideToUtf8(shown + caret));
 }
 
-// The game window's title says it's SC4MP and which server, eg. "SimCity 4 - SC4MP - Classic". Checked every few seconds, in case the
+// The game window's title says it's SC4MP and which server, eg. "SimCity 4 Multiplayer - Classic". Checked every few seconds, in case the
 // game sets its own title again (eg. when it changes the screen mode).
 void ChatPanel::ShowWindowTitle()
 {
