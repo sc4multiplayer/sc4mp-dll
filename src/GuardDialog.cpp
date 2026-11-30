@@ -329,6 +329,7 @@ void GuardDialog::ShowAutosaveNotice()
 
 	autosaveNoticeShown = GetTickCount64();
 	autosaveNoticeHideAt = autosaveNoticeShown + kAutosaveNoticeMaximum;
+	Log::Line("Showing the autosave notice at " + std::to_string(pAutosaveWin->GetL()) + ", " + std::to_string(pAutosaveWin->GetT()) + " (" + std::to_string(pAutosaveWin->GetW()) + " by " + std::to_string(pAutosaveWin->GetH()) + ") in a view " + std::to_string(pAutosaveParent->GetW()) + " by " + std::to_string(pAutosaveParent->GetH()) + (pAutosaveWin->IsVisible() ? ", visible" : ", hidden"));
 }
 
 void GuardDialog::HideAutosaveNotice()
