@@ -11,6 +11,7 @@
 #include "cIGZWinMgr.h"
 #include "cISC4App.h"
 #include "cISC4City.h"
+#include "cISC4DisasterLayer.h"
 #include "cISC4Simulator.h"
 #include "cRZAutoRefCount.h"
 #include "cRZBaseString.h"
@@ -37,6 +38,7 @@ static constexpr uint32_t kAutosaveID = 0x7B3E9AE1;
 static constexpr ULONGLONG kAutosaveNoticeLead = 300;	// milliseconds the notice is up before the game pauses to save, so it's drawn first
 static constexpr ULONGLONG kAutosaveNoticeMinimum = 2000;	// milliseconds the notice stays up at least, so it can be read
 static constexpr ULONGLONG kAutosaveNoticeMaximum = 60000;	// milliseconds it stays up at most, if the game never says it saved
+static constexpr ULONGLONG kAutosaveStartWait = 3000;	// milliseconds the game has to start saving once asked, or it isn't saving (eg. saving is disabled)
 static constexpr uint32_t kDialogID = 0x7B3E9AC1;
 static constexpr uint32_t kSignID = 0x7B3E9ACA;
 static constexpr uint32_t kBackButtonID = 0x7B3E9AC7;
@@ -242,8 +244,15 @@ void GuardDialog::PostAutosave(const std::string& path, int32_t minutes, bool no
 	postedAutosaveNow = now;
 }
 
+// Whether a disaster is going on in `pCity`, when the game doesn't let the player save
+static bool IsDisasterOngoing(cISC4City* pCity)
+{
+	cISC4DisasterLayer* pDisasterLayer = pCity->GetDisasterLayer();
+	return pDisasterLayer && pDisasterLayer->IsADisasterOngoing();
+}
+
 // Saves the open city when it's due (see `PostAutosave`): after enough time played, not paused, and only while nothing modal (eg. a
-// dialog of the game's) is open, since the game can't save then
+// dialog of the game's) is open and there's no disaster, since the game can't save then
 void GuardDialog::Autosave()
 {
 	ULONGLONG now = GetTickCount64();
@@ -271,17 +280,35 @@ void GuardDialog::Autosave()
 	// The notice first, then the save once it's been drawn, since the game doesn't draw while it saves
 	if (autosaveSaveAt)
 	{
-		if (now >= autosaveSaveAt && !IsGameModal())
+		// A disaster that started meanwhile puts it off until it's over
+		if (IsDisasterOngoing(pCity))
+		{
+			Log::Line("Putting off the autosave until the disaster is over");
+			autosaveSaveAt = 0;
+			autosaveNow = true;
+			HideAutosaveNotice();
+		}
+		else if (now >= autosaveSaveAt && !IsGameModal())
 		{
 			autosaveSaveAt = 0;
 			autosaveSaving = true;
+			autosaveRequestedAt = now;
 			pApp->RequestSaveCity(false, false);	// false: not the game's own "saved" notice; false: also the region view's picture of the city, like Ctrl+S
 		}
 		return;
 	}
 
+	// If the game didn't start saving, it isn't going to, so the notice goes
+	if (autosaveSaving && autosaveRequestedAt && now - autosaveRequestedAt >= kAutosaveStartWait)
+	{
+		Log::Line("The game didn't save the city for the autosave");
+		autosaveSaving = false;
+		autosaveRequestedAt = 0;
+		HideAutosaveNotice();
+	}
+
 	bool due = autosaveNow || (autosaveInterval > 0 && autosavePlayed >= autosaveInterval);
-	if (!due || IsGameModal())
+	if (!due || IsGameModal() || IsDisasterOngoing(pCity))
 	{
 		return;
 	}
@@ -295,6 +322,11 @@ void GuardDialog::Autosave()
 	}
 	ShowAutosaveNotice();
 	autosaveSaveAt = now + kAutosaveNoticeLead;
+}
+
+void GuardDialog::CitySaving()
+{
+	autosaveRequestedAt = 0;
 }
 
 void GuardDialog::CitySaved()
@@ -373,6 +405,7 @@ void GuardDialog::CityOpened(const std::string& path)
 	autosavePath.clear();	// until the launcher says the city is the player's
 	autosaveSaveAt = 0;
 	autosaveSaving = false;
+	autosaveRequestedAt = 0;
 	HideAutosaveNotice();
 	warnedPath.clear();
 	renamedPath.clear();

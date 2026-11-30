@@ -98,6 +98,9 @@ private:
 	void ShowAutosaveNotice();
 
 public:
+	// Called on the game thread when the game starts saving the open city
+	void CitySaving();
+
 	// Called on the game thread when the game has saved the open city, so the autosave notice goes once it's been read
 	void CitySaved();
 
@@ -148,6 +151,7 @@ private:
 	bool autosaveNow = false;
 	ULONGLONG autosaveSaveAt = 0;	// when to save, once the notice is drawn
 	bool autosaveSaving = false;	// the game is saving the city for the autosave
+	ULONGLONG autosaveRequestedAt = 0;	// when the game was asked to save it, until it starts
 	cIGZWin* pAutosaveWin = nullptr;	// the notice, while it's shown
 	cIGZWin* pAutosaveParent = nullptr;
 	ULONGLONG autosaveNoticeShown = 0;
