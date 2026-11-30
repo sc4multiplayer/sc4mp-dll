@@ -156,6 +156,8 @@ public:
 				chat.Post(text, false);
 			}
 		});
+		bridge.SetAutosaveHandler([this](const std::string& path, int32_t minutes, bool now) { guard.PostAutosave(path, minutes, now); });
+		guard.SetAutosavingHandler([this]() { chat.PostProgress("Autosaving..."); });	// the last line of the chat until the launcher has pushed it
 
 		// Without the launcher, saves don't reach the server, so say so in the panel's status, in chat and in an alert. The launcher
 		// sends its status again if it connects again.
@@ -228,9 +230,11 @@ public:
 			break;
 		case kSC4MessagePostSave:
 			SendCityEvent("saved", "Saved city");
+			guard.CitySaved();
 			break;
 		case kSC4MessagePreCityShutdown:
 			guard.Detach();
+			guard.HideAutosaveNotice();
 			chat.Detach();
 			SendCityEvent("city_exited", "Exiting city");
 			break;

@@ -121,6 +121,11 @@ public:
 	using NeighborSavedHandler = std::function<void(const std::string& path, int32_t x, int32_t z)>;
 	void SetNeighborSavedHandler(NeighborSavedHandler handler);
 
+	// Called on the bridge thread when the launcher says to save the city saved at `path` every `minutes` minutes of play (0 for
+	// never), and right away with `now` (eg. a city the player just established, to claim it). Set it before Start().
+	using AutosaveHandler = std::function<void(const std::string& path, int32_t minutes, bool now)>;
+	void SetAutosaveHandler(AutosaveHandler handler);
+
 	// Called on the bridge thread when the launcher can't be reached after it was connected (eg. it was closed), once until it
 	// connects again. Set it before Start().
 	using LostHandler = std::function<void()>;
@@ -152,6 +157,7 @@ private:
 	ProgressHandler progressHandler;
 	GuardHandler guardHandler;
 	ClaimHandler claimHandler;
+	AutosaveHandler autosaveHandler;
 	TakeoverHandler takeoverHandler;
 	NeighborConnectionsHandler neighborConnectionsHandler;
 	NeighborDealsHandler neighborDealsHandler;

@@ -17,6 +17,7 @@ UI_FILES = {
 	"ChatPanel.ui": (0xC0E6A1C5, 0x1A9F3B21),
 	"GuardDialog.ui": (0xC0E6A1C5, 0x5D2C7E43),
 	"AlertDialog.ui": (0xC0E6A1C5, 0x5D2C7E44),
+	"AutosaveDialog.ui": (0xC0E6A1C5, 0x5D2C7E45),
 }
 
 UI_TYPE = 0x00000000
@@ -32,6 +33,7 @@ IMAGE_FILES = {
 	"chat-count.png": 0x4D2E7A26,
 	"chat-hint.png": 0x4D2E7A27,
 	"status-tip.png": 0x5C3B8E21,
+	"autosave-notice.png": 0x6A4F1D93,
 	"status-saved.png": 0xEB0C124A,
 	"status-saving.png": 0x8ED6ED86,
 	"status-failed.png": 0x8E5FC42E,
