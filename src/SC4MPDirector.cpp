@@ -32,6 +32,7 @@ static constexpr uint32_t kSC4MessagePostSave = 0x26C63345;
 static constexpr uint32_t kSC4MessagePostRegionInit = 0xCBB5BB45;
 static constexpr uint32_t kSC4MessagePreRegionShutdown = 0x8BB5BB46;
 static constexpr uint32_t kGZMessageCheatIssued = 0x230E27AC;
+static constexpr uint32_t kSC4MessageNukeExplosion = 0xAA552F77;	// a nuclear power plant exploded (game_events.NUKE_EXPLOSION in the game's advice scripts)
 
 // The game's windows that the chat panel goes in
 static constexpr uint32_t kGZWin_WinSC4App = 0x6104489A;
@@ -106,6 +107,7 @@ public:
 				kSC4MessagePostSave,
 				kSC4MessagePostRegionInit,
 				kSC4MessagePreRegionShutdown,
+				kSC4MessageNukeExplosion,
 			};
 
 			for (uint32_t messageID : messageIDs)
@@ -148,6 +150,7 @@ public:
 			bridge.Send(message);
 		});
 		bridge.SetNeighborSavedHandler([this](const std::string& path, int32_t x, int32_t z) { guard.PostNeighborSaved(path, x, z); });
+		bridge.SetNeighborMeltdownHandler([this](const std::string& mayor, const std::string& city) { guard.PostNeighborMeltdown(mayor, city); });
 		bridge.SetNeighborDealsHandler([this](const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborDeals& deals)
 		{
 			guard.PostNeighborDeals(path, x, z, title, text, deals);
@@ -240,6 +243,9 @@ public:
 			break;
 		case kSC4MessagePreRegionShutdown:
 			chat.Detach();
+			break;
+		case kSC4MessageNukeExplosion:
+			SendCityEvent("nuclear_meltdown", "A nuclear power plant exploded in");	// the launcher tells the other mayors
 			break;
 		case kGZMessageCheatIssued:
 			CheatIssued(pStandardMsg->GetData1(), static_cast<cIGZString*>(pStandardMsg->GetVoid2()));
