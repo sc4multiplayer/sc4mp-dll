@@ -115,7 +115,7 @@ public:
 		}
 
 		// The bridge thread only queues the lines; the panel shows them on the game thread
-		bridge.SetNotifyHandler([this](const std::string& text, bool history, const std::string& name, const std::string& color, bool own) { chat.Post(text, history, name, color, own); });
+		bridge.SetNotifyHandler([this](const std::string& text, bool history, const std::string& name, const std::string& color, bool own, int64_t time) { chat.Post(text, history, name, color, own, time); });
 		bridge.SetStatusHandler([this](const std::string& state, const std::string& text) { chat.PostStatus(state, text); });
 		bridge.SetServerHandler([this](const std::string& name) { chat.PostServerName(name); });
 		bridge.SetProgressHandler([this](const std::string& text) { chat.PostProgress(text); });

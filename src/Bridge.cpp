@@ -393,7 +393,16 @@ void Bridge::HandleLine(const std::string& line)
 
 		if (notifyHandler)
 		{
-			notifyHandler(text, message["history"] == "true", message["name"], message["color"], message["self"] == "true");	// "self": the player's own message
+			// "time": when a chat message was sent, in seconds since the epoch (0 for other lines, and from older launchers)
+			int64_t time = 0;
+			try
+			{
+				time = std::stoll(message["time"]);
+			}
+			catch (const std::exception&)
+			{
+			}
+			notifyHandler(text, message["history"] == "true", message["name"], message["color"], message["self"] == "true", time);	// "self": the player's own message
 		}
 	}
 	else if (type == "alert")
@@ -403,7 +412,7 @@ void Bridge::HandleLine(const std::string& line)
 		// Also kept in the chat panel, since the message box goes away
 		if (notifyHandler)
 		{
-			notifyHandler(text, false, std::string(), message["color"], false);	// a failed save's color
+			notifyHandler(text, false, std::string(), message["color"], false, 0);	// a failed save's color
 		}
 
 		// Shown in a dialog like the game's, with the launcher's title and body (which can have several lines). Older

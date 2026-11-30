@@ -48,7 +48,7 @@ public:
 	// Adds a line from the launcher. Safe to call from any thread. History lines (sent on connecting) don't count as unread.
 	// Chat comes with the player's name, which starts the text, and the launcher's color for it (eg. "[46,125,50]"). Other lines are shown in grey,
 	// or in green or red if the launcher gives them a color (save results).
-	void Post(const std::string& text, bool history, const std::string& name = std::string(), const std::string& color = std::string(), bool own = false);
+	void Post(const std::string& text, bool history, const std::string& name = std::string(), const std::string& color = std::string(), bool own = false, int64_t time = 0);
 
 	// Whether the player hid the city view's UI, which the panel and the claimed city warning hide with
 	static bool IsGameUIHidden();
@@ -106,6 +106,7 @@ private:
 		std::string name;
 		std::string color;
 		bool own = false;	// the player's own message, whose name gets " (You)"
+		int64_t time = 0;	// when a chat message was sent, in seconds since the epoch, for the day dividers (0 if it isn't known)
 	};
 
 	// A line as shown, already wrapped to fit. The first line of a chat message has the player's name, shown before the text in its color.
@@ -120,6 +121,7 @@ private:
 
 	void AddLine(const Notice& notice);
 	void WrapNotice(const Notice& notice);
+	void AddDayDivider(int64_t time);
 	void Rewrap();
 	int32_t GetLineWidth() const;
 	void ShowLine(uint32_t row, const Line* line, bool open);
@@ -208,6 +210,7 @@ private:
 
 	std::deque<Notice> notices;	// the last kMaxLines messages, to wrap them again when the panel's width changes
 	std::deque<Line> lines;	// the last kMaxLines rows, oldest first
+	int64_t lastDay = -1;	// the day of the last message with a time that was wrapped, to add a divider when the day changes
 	std::string progress;	// the save push's progress, shown after the lines while it isn't empty
 	size_t scrollRows = 0;	// how far the player has scrolled up from the newest row
 	int32_t scrollbarValue = 0;	// the game's scrollbar's value, as last set, to see when the player moves it
