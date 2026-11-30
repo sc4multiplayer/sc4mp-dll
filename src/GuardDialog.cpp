@@ -603,6 +603,10 @@ void GuardDialog::CityOpened(const std::string& path)
 		Log::Line("The opened city is in the launcher's list of other mayors' cities, so it's warned about right away");
 		Show(*claim);
 	}
+
+	// A deal saved twice before (eg. by an older SC4MP DLL) shows up as two line items in the budget
+	auto dedupe = [&]() { CancelDuplicateDeals(); };
+	GuardedCall("checking the city's neighbour deals", dedupe);
 }
 
 void GuardDialog::Detach()
@@ -1652,6 +1656,8 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 		Log::Line("Added " + std::to_string(added) + " and cancelled " + std::to_string(cancelled) + " deals with the neighbour at " + std::to_string(pending.x) + ", " + std::to_string(pending.z));
 	}
 
+	CancelDuplicateDeals();
+
 	// All the open city's deals, to tell from the log how any deal came to be there twice
 	cISC4NeighborsSimulator* pDealsSimulator = reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());
 	if (pDealsSimulator)
@@ -1701,6 +1707,78 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 	if (!advised && !pending.text.empty())
 	{
 		PostAlert(pending.title, pending.text);
+	}
+}
+
+// Cancels all but the first of the open city's deals of one type with one neighbour, which the game would show as two line items (eg. two
+// for buying power from the same city). The launcher reads a city's deals as one of each type, so the neighbour keeps its deal.
+void GuardDialog::CancelDuplicateDeals()
+{
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp->GetCity();
+	if (!pCity || !pCity->GetEstablished())
+	{
+		return;
+	}
+	cISC4NeighborsSimulator* pSimulator = reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());
+	if (!pSimulator)
+	{
+		return;
+	}
+
+	// The types of the deals the city has
+	std::vector<int32_t> types;
+	{
+		SC4List<cISC4NeighborDeal*> cityDeals;
+		pSimulator->FindDealsAll(cityDeals);
+		cityDeals.ForEach([&](cISC4NeighborDeal*& pDeal)
+		{
+			if (pDeal && std::find(types.begin(), types.end(), pDeal->GetType()) == types.end())
+			{
+				types.push_back(pDeal->GetType());
+			}
+		});
+	}
+
+	// Each neighbour's deals of each type, by the game's own lookup, whichever end of the connection the deal has
+	int32_t cancelled = 0;
+	SC4List<cISC4RegionalCity*> cities;
+	pSimulator->GetAdjacentCities(cities, false);
+	cities.ForEach([&](cISC4RegionalCity*& pNeighbor)
+	{
+		if (!pNeighbor)
+		{
+			return;
+		}
+		for (int32_t type : types)
+		{
+			bool kept = false;
+			SC4List<cISC4NeighborDeal*> sameDeals;
+			pSimulator->FindDeals(type, pNeighbor, sameDeals);
+			sameDeals.ForEach([&](cISC4NeighborDeal*& pDeal)
+			{
+				if (!pDeal || pDeal->CheckFlagsOr(kDealEndedFlags))
+				{
+					return;
+				}
+				if (!kept)
+				{
+					kept = true;
+					return;
+				}
+				int32_t neighborX = 0;
+				int32_t neighborZ = 0;
+				pNeighbor->GetPosition(neighborX, neighborZ);
+				Log::Line("Cancelled the open city's second deal " + std::to_string(type) + " with the neighbour at " + std::to_string(neighborX) + ", " + std::to_string(neighborZ));
+				pDeal->Cancel();
+				cancelled++;
+			});
+		}
+	});
+
+	if (cancelled > 0)
+	{
+		pSimulator->MarkDealsDirty();
 	}
 }
 
