@@ -47,6 +47,15 @@ bool Bridge::Start()
 	}
 
 	port = static_cast<unsigned short>(number);
+
+	// Sent in the hello, so the launcher knows it's the game it started. Older launchers don't pass one.
+	char* tokenValue = nullptr;
+	if (_dupenv_s(&tokenValue, &length, "SC4MP_BRIDGE_TOKEN") == 0 && tokenValue)
+	{
+		token = tokenValue;
+		std::free(tokenValue);
+	}
+
 	thread = std::thread(&Bridge::Run, this);
 
 	return true;
@@ -219,6 +228,10 @@ void Bridge::Talk(uintptr_t s)
 	JsonWriter hello;
 	hello.Add("type", "hello");
 	hello.Add("version", PLUGIN_VERSION_STR);
+	if (!token.empty())
+	{
+		hello.Add("token", token);
+	}
 	hello.Add("time", static_cast<int64_t>(std::time(nullptr)));
 	if (!SendLine(s, hello.ToString()))
 	{
