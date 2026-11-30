@@ -142,6 +142,8 @@ static constexpr int32_t kNameGap = 4;				// between a player's name and their m
 static constexpr int kMaxWinDepth = 32;	// in case a window's parent chain loops
 
 static const char* const kTitle = "SC4MP Chat";
+static const char* const kWindowTitle = "SimCity 4 - SC4MP";	// the game window's title, followed by the server's name
+static constexpr ULONGLONG kWindowTitleInterval = 2000;	// milliseconds between checks that the game hasn't changed its window's title back
 static const char* const kInputHint = "Press Enter to chat";
 
 // Shortens text to `length` characters, ending it with "..." if it was cut
@@ -544,7 +546,9 @@ bool ChatPanel::OnTick(uint32_t unknown1)
 	{
 		serverName = *newServerName;
 		ShowTitle();
+		windowTitleChecked = 0;	// so the game window's title changes now
 	}
+	ShowWindowTitle();
 
 	if (newStatus)
 	{
@@ -1975,6 +1979,32 @@ void ChatPanel::ShowInput()
 	}
 
 	SetText(kInputID, Text::WideToUtf8(shown + caret));
+}
+
+// The game window's title says it's SC4MP and which server, eg. "SimCity 4 - SC4MP - Classic". Checked every few seconds, in case the
+// game sets its own title again (eg. when it changes the screen mode).
+void ChatPanel::ShowWindowTitle()
+{
+	ULONGLONG now = GetTickCount64();
+	if (!gameWindow || serverName.empty() || now - windowTitleChecked < kWindowTitleInterval)
+	{
+		return;
+	}
+	windowTitleChecked = now;
+
+	HWND window = GetAncestor(gameWindow, GA_ROOT);
+	std::wstring title = Text::Utf8ToWide(std::string(kWindowTitle) + " - " + serverName);
+	wchar_t current[256] = {};
+	GetWindowTextW(window, current, static_cast<int>(std::size(current)));
+	if (title.compare(0, std::size(current) - 1, current) != 0)
+	{
+		if (title != windowTitle)
+		{
+			Log::Line("Game window title: " + std::string(kWindowTitle) + " - " + serverName);	// once, since a window that isn't Unicode never matches a name that isn't ASCII
+		}
+		windowTitle = title;
+		SetWindowTextW(window, title.c_str());
+	}
 }
 
 void ChatPanel::ShowTitle()
