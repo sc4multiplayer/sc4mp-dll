@@ -2114,7 +2114,7 @@ void ChatPanel::AvoidCoveringWindows()
 
 	// EXPERIMENT (not for merging): the view's windows (to 3 levels) over the chip's home, from EnumChildren
 	static ULONGLONG lastExpLog = 0;
-	if (now - lastExpLog > 5000)
+	if (now - lastExpLog > 60000)
 	{
 		lastExpLog = now;
 		static std::vector<cIGZWin*> found;
@@ -2127,7 +2127,7 @@ void ChatPanel::AvoidCoveringWindows()
 			}
 		};
 		std::vector<std::pair<cIGZWin*, std::pair<int32_t, int32_t>>> level = { { pParent, { 0, 0 } } };
-		for (int depth = 0; depth < 3; depth++)
+		for (int depth = 0; depth < 1; depth++)
 		{
 			std::vector<std::pair<cIGZWin*, std::pair<int32_t, int32_t>>> next;
 			for (const auto& [pWindow, origin] : level)
@@ -2143,6 +2143,10 @@ void ChatPanel::AvoidCoveringWindows()
 					int32_t left = origin.first + pChild->GetL();
 					int32_t top = origin.second + pChild->GetT();
 					bool over = left < homeLeft + kChipWidth && left + pChild->GetW() > homeLeft && top < homeTop + kChipHeight && top + pChild->GetH() > homeTop;
+					if (depth == 0)
+					{
+						Log::Line("EXP view child: " + ToHex(pChild->GetID()) + " at " + std::to_string(left) + "," + std::to_string(top) + " " + std::to_string(pChild->GetW()) + "x" + std::to_string(pChild->GetH()) + (pChild->IsVisible() ? " visible" : " hidden") + ", its parent " + ToHex(pChild->GetParentWin() ? pChild->GetParentWin()->GetID() : 0) + ", children " + std::to_string(pChild->GetChildCount()));
+					}
 					if (over && (pChild->GetW() < parentWidth || pChild->GetH() < parentHeight))
 					{
 						Log::Line("EXP over chip (depth " + std::to_string(depth) + "): " + ToHex(pChild->GetID()) + " at " + std::to_string(left) + "," + std::to_string(top) + " " + std::to_string(pChild->GetW()) + "x" + std::to_string(pChild->GetH()) + (pChild->IsVisible() ? " visible" : " hidden") + ", parent " + ToHex(pWindow->GetID()));
