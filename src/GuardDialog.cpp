@@ -17,6 +17,7 @@
 #include "cISC4City.h"
 #include "cISC4DisasterLayer.h"
 #include "cISC4DisasterManager.h"
+#include "cISC4DisasterInstance.h"
 #include "cISC4OrdinanceSimulator.h"
 #include "cISCLua.h"
 #include "SCLuaUtil.h"
@@ -1933,6 +1934,41 @@ void GuardDialog::CheckDisasters()
 
 	bool opened = pCity != disasterCity;
 	disasterCity = pCity;
+
+	// Experiment only: log what the disaster layer says while a disaster is going on, to find how to tell which one it is
+	static ULONGLONG lastExperimentLog = 0;
+	if (pLayer->IsADisasterOngoing() && GetTickCount64() - lastExperimentLog > 3000)
+	{
+		lastExperimentLog = GetTickCount64();
+		std::string line = "Experiment: disaster ongoing, locations " + std::to_string(pLayer->GetDisasterLocationCount());
+		for (int32_t index = 0; index < pLayer->GetDisasterLocationCount() && index < 8; index++)
+		{
+			cISC4DisasterInstance* pInstance = nullptr;
+			int x = 0;
+			int z = 0;
+			if (pLayer->GetDisasterLocationByIndex(index, &pInstance, x, z) && pInstance)
+			{
+				char ids[64];
+				cISC4DisasterManager* pInstanceManager = pInstance->GetManager();
+				sprintf_s(ids, "%08X/%08X", pInstance->GetID(), pInstanceManager ? pInstanceManager->GetID() : 0);
+				line += std::string(" [") + ids + " phase " + std::to_string(pInstance->GetPhase()) + "]";
+			}
+		}
+		for (size_t i = 0; i < kDisasterCount; i++)
+		{
+			cISC4DisasterManager* pManager = pLayer->GetDisasterManager(kDisasters[i].id);
+			line += std::string(" ") + kDisasters[i].name + "=";
+			if (pManager)
+			{
+				line += std::to_string(pManager->GetActiveInstanceCount());
+			}
+			else
+			{
+				line += "null";
+			}
+		}
+		Log::Line(line);
+	}
 	for (size_t i = 0; i < kDisasterCount; i++)
 	{
 		int32_t count = 0;
