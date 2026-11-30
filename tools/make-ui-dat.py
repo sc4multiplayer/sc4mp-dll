@@ -39,6 +39,7 @@ IMAGE_FILES = {
 	"status-connected.png": 0xBD4F44DD,
 	"status-disconnected.png": 0xBEF3434A,
 	"status-guest.png": 0x71DB29A5,
+	"meltdown.png": 0x37A814C6,	# the nuclear meltdown advice's picture, as sc4://image/46a006b0/37a814c6_Meltdown.png in ui/NeighborAdvice.lua
 }
 
 IMAGE_TYPE = 0x856DDBAC

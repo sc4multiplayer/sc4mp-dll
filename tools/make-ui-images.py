@@ -39,6 +39,7 @@ CHIP_BUTTON_SIZE = 50
 HINT_SIZE = (84, 18)
 STATUS_SIZE = 14
 TITLE_BUTTON_SIZE = (22, 20)	# like the game's
+MELTDOWN_SIZE = (320, 120)	# the picture in the nuclear meltdown advice (ui/NeighborAdvice.lua)
 
 STATES = ("disabled", "normal", "pressed", "hover")
 
@@ -165,6 +166,49 @@ def draw_hint():
 	return finish(image)
 
 
+def draw_meltdown():
+	"""Draws the picture for the nuclear meltdown advice: a mushroom cloud rising behind a cooling tower against a burning sky, with the
+	radiation sign, in a thin frame like the game's insets."""
+
+	width, height = MELTDOWN_SIZE
+	image = gradient((width * SCALE, height * SCALE), (92, 22, 18), (238, 132, 40))
+	draw = ImageDraw.Draw(image)
+
+	# The ground and a city skyline, dark against the glow
+	draw.rectangle(scaled(0, height - 18, width, height), fill=(38, 24, 26, 255))
+	for i, (x, w, h) in enumerate([(6, 14, 22), (22, 10, 34), (34, 18, 18), (56, 12, 28), (214, 16, 26), (232, 10, 40), (244, 20, 20), (268, 12, 32), (282, 22, 16), (306, 12, 24)]):
+		draw.rectangle(scaled(x, height - 18 - h, x + w, height - 18), fill=(52, 30, 32, 255))
+
+	# The mushroom cloud: a stem, then a cap of overlapping puffs, lit from below
+	cx = width * 0.5
+	cloud = Image.new("RGBA", image.size)
+	cdraw = ImageDraw.Draw(cloud)
+	cdraw.rounded_rectangle(scaled(cx - 13, 44, cx + 13, height - 18), 10 * SCALE, fill=(250, 196, 120, 255))
+	cdraw.ellipse(scaled(cx - 30, height - 34, cx + 30, height - 12), fill=(255, 214, 140, 255))
+	for dx, dy, r in [(-44, 44, 16), (-16, 48, 18), (16, 48, 18), (44, 44, 16)]:	# the cap's shadowed underside
+		cdraw.ellipse(scaled(cx + dx - r, dy - r, cx + dx + r, dy + r), fill=(232, 150, 80, 255))
+	for dx, dy, r in [(-46, 36, 18), (-24, 26, 22), (0, 22, 25), (24, 26, 22), (46, 36, 18), (-30, 38, 16), (30, 38, 16), (0, 38, 20)]:
+		cdraw.ellipse(scaled(cx + dx - r, dy - r, cx + dx + r, dy + r), fill=(255, 226, 168, 255))
+	image.alpha_composite(cloud.filter(ImageFilter.GaussianBlur(0.6 * SCALE)))
+
+	# A cooling tower in front, its curved sides narrowing to a waist
+	tx, base, top = 86, height - 18, 50
+	tower = [(tx - 20, base), (tx - 13, top + 34), (tx - 11, top), (tx + 11, top), (tx + 13, top + 34), (tx + 20, base)]
+	draw.polygon([(x * SCALE, y * SCALE) for x, y in tower], fill=(70, 44, 46, 255))
+	draw.polygon([(x * SCALE, y * SCALE) for x, y in [(tx + 2, base), (tx + 4, top + 34), (tx + 3, top), (tx + 11, top), (tx + 13, top + 34), (tx + 20, base)]], fill=(56, 34, 36, 255))
+
+	# The radiation sign, black on yellow, in the corner
+	sx, sy, sr = width - 34, 30, 20
+	draw.ellipse(scaled(sx - sr, sy - sr, sx + sr, sy + sr), fill=(255, 214, 0, 255), outline=(30, 24, 20, 255), width=2 * SCALE)
+	for start in (-120, 0, 120):
+		draw.pieslice(scaled(sx - sr + 4, sy - sr + 4, sx + sr - 4, sy + sr - 4), start - 30 - 90, start + 30 - 90, fill=(30, 24, 20, 255))
+	draw.ellipse(scaled(sx - 6, sy - 6, sx + 6, sy + 6), fill=(255, 214, 0, 255))
+	draw.ellipse(scaled(sx - 4, sy - 4, sx + 4, sy + 4), fill=(30, 24, 20, 255))
+
+	draw.rectangle(scaled(0, 0, width - 1, height - 1), outline=OUTLINE + (255,), width=SCALE)
+	return finish(image)
+
+
 def draw_title_button(draw_icon):
 	"""Draws a small title bar button's four frames, like the game's up, down and close buttons ({46a006b0,144161e0},
 	144161e2 and 144161f9): a light rim around a see-through dark square, with a light icon. `draw_icon(draw, cx, cy, colour)`
@@ -247,6 +291,7 @@ def make_images():
 		"chat-count.png": draw_count_bubble(),
 		"chat-hint.png": draw_hint(),
 		"status-tip.png": draw_status_tip(),
+		"meltdown.png": draw_meltdown(),
 		"status-saved.png": draw_status(GREEN, "check"),
 		"status-saving.png": draw_status(BLUE, "hourglass"),
 		"status-failed.png": draw_status(RED, "cross"),
