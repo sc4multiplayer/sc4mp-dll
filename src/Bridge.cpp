@@ -329,7 +329,16 @@ void Bridge::HandleLine(const std::string& line)
 
 		if (notifyHandler)
 		{
-			notifyHandler(text, message["history"] == "true", message["name"], message["color"], message["self"] == "true");	// "self": the player's own message
+			// "time": when a chat message was sent, in seconds since the epoch (0 for other lines, and from older launchers)
+			int64_t time = 0;
+			try
+			{
+				time = std::stoll(message["time"]);
+			}
+			catch (const std::exception&)
+			{
+			}
+			notifyHandler(text, message["history"] == "true", message["name"], message["color"], message["self"] == "true", time);	// "self": the player's own message
 		}
 	}
 	else if (type == "alert")
