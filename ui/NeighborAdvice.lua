@@ -8,12 +8,12 @@
 --
 --    sc4mp_neighbor_mayor                    -- eg. "Ann"
 --    sc4mp_neighbor_city                     -- eg. "Alpha"
---    sc4mp_neighbor_transportation_networks  -- eg. "a road", or "2 roads and a rail line" (from launchers that don't tell them apart)
+--    sc4mp_neighbor_transportation_networks  -- eg. "a road", or "2 roads and a rail" (from launchers that don't tell them apart)
 --    sc4mp_neighbor_road_networks            -- eg. "a road", or "2 roads and an avenue"
 --    sc4mp_neighbor_highway_networks         -- eg. "a highway"
---    sc4mp_neighbor_rail_networks            -- eg. "a rail line", or "a light rail line"
---    sc4mp_neighbor_subway_networks          -- eg. "a subway line"
---    sc4mp_neighbor_monorail_networks        -- eg. "a monorail line"
+--    sc4mp_neighbor_rail_networks            -- eg. "a rail", or "a light rail"
+--    sc4mp_neighbor_subway_networks          -- eg. "a subway"
+--    sc4mp_neighbor_monorail_networks        -- eg. "a monorail"
 --    sc4mp_neighbor_power_networks           -- eg. "a power line"
 --    sc4mp_neighbor_water_networks           -- eg. "a water pipe"
 --    sc4mp_neighbor_deals_added              -- eg. "sell us power", from the neighbour's side
