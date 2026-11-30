@@ -177,6 +177,11 @@ void Bridge::SetNeighborMeltdownHandler(NeighborMeltdownHandler handler)
 	neighborMeltdownHandler = std::move(handler);
 }
 
+void Bridge::SetNeighborDisasterHandler(NeighborDisasterHandler handler)
+{
+	neighborDisasterHandler = std::move(handler);
+}
+
 void Bridge::SetLostHandler(LostHandler handler)
 {
 	lostHandler = std::move(handler);
@@ -606,6 +611,16 @@ void Bridge::HandleLine(const std::string& line)
 		if (neighborMeltdownHandler)
 		{
 			neighborMeltdownHandler(message["mayor"], message["city"]);
+		}
+	}
+	else if (type == "neighbor_disaster")
+	{
+		// A disaster started in another city in the open city's region
+		Log::Line("Launcher (neighbor_disaster): " + message["disaster"] + " in " + message["city"] + " (" + message["mayor"] + ")");
+
+		if (neighborDisasterHandler)
+		{
+			neighborDisasterHandler(message["mayor"], message["city"], message["disaster"], message["text"]);
 		}
 	}
 	else

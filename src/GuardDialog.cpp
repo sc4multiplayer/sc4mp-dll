@@ -56,6 +56,10 @@ static constexpr uint32_t kNeighborConnectionWaterEvent = 0x5057EB73;
 static constexpr uint32_t kNeighborDealAddedEvent = 0xD3890566;
 static constexpr uint32_t kNeighborDealRemovedEvent = 0x53882D46;
 static constexpr uint32_t kNeighborMeltdownEvent = 0x66C28069;	// ui/NeighborAdvice.lua: a nuclear power plant exploded in another mayor's city
+static constexpr uint32_t kNeighborDisasterEvent = 0x36B25683;	// ui/NeighborAdvice.lua: a disaster started in another mayor's city in the region
+
+// The disasters the advice script reports, each with its own command (game.sc4mp_report_<disaster>), since the commands can't read arguments
+static constexpr const char* kDisasters[] = { "fire", "tornado", "earthquake", "volcano", "meteor", "ufo", "robot", "riot" };
 static constexpr uint32_t kNuclearFreeZoneOrdinance = 0xE0D0722E;	// the game's Nuclear Free Zone ordinance (ordinance_ids.ORDINANCE_NUKEFREE in its advice scripts)
 
 // How long each kind of advice waits before it's shown again, so a neighbour saving again and again doesn't keep bringing up advisors
@@ -187,6 +191,22 @@ static int32_t ReportMeltdownCommand(lua_State* pState)
 	}
 	return 0;
 }
+
+// game.sc4mp_report_<disaster>(), the triggers of advice that's never shown, for the game's disaster events (natural and started by the
+// player). They return nothing, so the advice's trigger is false.
+template <size_t Disaster>
+static int32_t ReportDisasterCommand(lua_State* pState)
+{
+	if (spGuardDialog)
+	{
+		auto report = [&]() { spGuardDialog->ReportDisaster(kDisasters[Disaster]); };
+		spGuardDialog->GuardedCall("reporting the disaster", report);
+	}
+	return 0;
+}
+
+static constexpr int32_t (*kReportDisasterCommands[])(lua_State*) = { ReportDisasterCommand<0>, ReportDisasterCommand<1>, ReportDisasterCommand<2>, ReportDisasterCommand<3>, ReportDisasterCommand<4>, ReportDisasterCommand<5>, ReportDisasterCommand<6>, ReportDisasterCommand<7> };
+static_assert(sizeof(kReportDisasterCommands) / sizeof(kReportDisasterCommands[0]) == sizeof(kDisasters) / sizeof(kDisasters[0]), "A command for each disaster");
 
 // game.sc4mp_nuclear_free_zone(), which the nuclear meltdown advice's link runs
 static int32_t NuclearFreeZoneCommand(lua_State* pState)
@@ -379,6 +399,13 @@ void GuardDialog::PostNeighborMeltdown(const std::string& mayor, const std::stri
 	std::lock_guard<std::mutex> lock(inboxMutex);
 
 	neighborMeltdowns.emplace_back(mayor, city);
+}
+
+void GuardDialog::PostNeighborDisaster(const std::string& mayor, const std::string& city, const std::string& disaster, const std::string& text)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+
+	neighborDisasters.push_back({ mayor, city, disaster, text });
 }
 
 void GuardDialog::PostNeighborDeals(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborDeals& deals)
@@ -727,6 +754,7 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	int32_t newAutosaveMinutes = 0;
 	bool newAutosaveNow = false;
 	std::vector<std::pair<std::string, std::string>> newNeighborMeltdowns;
+	std::vector<std::vector<std::string>> newNeighborDisasters;
 	{
 		std::lock_guard<std::mutex> lock(inboxMutex);
 		warning.swap(pendingWarning);
@@ -747,6 +775,7 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 		newAutosaveMinutes = postedAutosaveMinutes;
 		newAutosaveNow = postedAutosaveNow;
 		newNeighborMeltdowns.swap(neighborMeltdowns);
+		newNeighborDisasters.swap(neighborDisasters);
 	}
 
 	// Each in a guard, so a fault in the game's code for one of them skips it instead of crashing the game
@@ -788,6 +817,12 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	{
 		auto warn = [&]() { WarnOfMeltdown(meltdown.first, meltdown.second); };
 		GuardedCall("warning of the nuclear meltdown", warn);
+	}
+
+	for (const std::vector<std::string>& disaster : newNeighborDisasters)
+	{
+		auto warn = [&]() { WarnOfDisaster(disaster[0], disaster[1], disaster[2], disaster[3]); };
+		GuardedCall("warning of the disaster", warn);
 	}
 
 	// After all of the above, which the launcher posted before these
@@ -1823,6 +1858,12 @@ void GuardDialog::RegisterAdviceCommands()
 	Log::Line("Registered game.sc4mp_nuclear_free_zone: " + std::to_string(static_cast<int32_t>(nuclearStatus)));
 	SCLuaUtil::RegisterLuaFunctionStatus meltdownStatus = SCLuaUtil::RegisterLuaFunction(pAdvisorSystem, "game", "sc4mp_report_meltdown", ReportMeltdownCommand);
 	Log::Line("Registered game.sc4mp_report_meltdown: " + std::to_string(static_cast<int32_t>(meltdownStatus)));
+	for (size_t i = 0; i < sizeof(kDisasters) / sizeof(kDisasters[0]); i++)
+	{
+		std::string name = std::string("sc4mp_report_") + kDisasters[i];
+		SCLuaUtil::RegisterLuaFunctionStatus disasterStatus = SCLuaUtil::RegisterLuaFunction(pAdvisorSystem, "game", name.c_str(), kReportDisasterCommands[i]);
+		Log::Line("Registered game." + name + ": " + std::to_string(static_cast<int32_t>(disasterStatus)));
+	}
 	if (status == SCLuaUtil::RegisterLuaFunctionStatus::Ok)
 	{
 		registeredAdvisorSystem = pAdvisorSystem;
@@ -1847,6 +1888,41 @@ void GuardDialog::WarnOfMeltdown(const std::string& mayor, const std::string& ci
 	globals.emplace_back("sc4mp_meltdown_mayor", mayor);
 	globals.emplace_back("sc4mp_meltdown_city", city);
 	PushAdvice("meltdown", kNeighborMeltdownEvent, globals, false, 0, 0);
+}
+
+// The safety advisor comes up when a disaster started in another mayor's city in the region. Only in an established city. Each kind of
+// disaster waits a while before it can come up again (see `PushAdvice`).
+void GuardDialog::WarnOfDisaster(const std::string& mayor, const std::string& city, const std::string& disaster, const std::string& text)
+{
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp->GetCity();
+	if (!pCity || !pCity->GetEstablished())
+	{
+		Log::Line("No city open for the disaster advice about " + city);
+		return;
+	}
+
+	RegisterAdviceCommands();
+
+	std::vector<std::pair<std::string, std::string>> globals;
+	globals.emplace_back("sc4mp_disaster_mayor", mayor);
+	globals.emplace_back("sc4mp_disaster_city", city);
+	globals.emplace_back("sc4mp_disaster_text", text);
+	PushAdvice("disaster " + disaster, kNeighborDisasterEvent, globals, false, 0, 0);
+}
+
+void GuardDialog::SetDisasterHandler(DisasterFunction handler)
+{
+	disasterHandler = std::move(handler);
+}
+
+void GuardDialog::ReportDisaster(const std::string& disaster)
+{
+	Log::Line("A disaster started in the open city: " + disaster);
+	if (disasterHandler)
+	{
+		disasterHandler(disaster);
+	}
 }
 
 void GuardDialog::SetMeltdownHandler(MeltdownFunction handler)
