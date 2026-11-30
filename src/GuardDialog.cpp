@@ -163,6 +163,18 @@ static int32_t DeclineNeighborDealsCommand(lua_State* pState)
 	return 0;
 }
 
+// game.sc4mp_report_meltdown(), the trigger of an advice that's never shown, for the game's nuclear power plant explosion event, since
+// the game's advice events don't reach a DLL as messages. It returns nothing, so the advice's trigger is false.
+static int32_t ReportMeltdownCommand(lua_State* pState)
+{
+	if (spGuardDialog)
+	{
+		auto report = [&]() { spGuardDialog->ReportMeltdown(); };
+		spGuardDialog->GuardedCall("reporting the nuclear meltdown", report);
+	}
+	return 0;
+}
+
 // game.sc4mp_nuclear_free_zone(), which the nuclear meltdown advice's link runs
 static int32_t NuclearFreeZoneCommand(lua_State* pState)
 {
@@ -371,6 +383,10 @@ void GuardDialog::PostNeighborDeals(const std::string& path, int32_t x, int32_t 
 
 void GuardDialog::CityOpened(const std::string& path)
 {
+	// The commands the advice scripts run, including the trigger that reports a nuclear meltdown, which the game can run at any time
+	auto registerCommands = [&]() { RegisterAdviceCommands(); };
+	GuardedCall("adding SC4MP's commands to the advisors", registerCommands);
+
 	warnedPath.clear();
 	renamedPath.clear();
 	openedTime = GetTickCount64();
@@ -1455,6 +1471,8 @@ void GuardDialog::RegisterAdviceCommands()
 	Log::Line("Registered game.sc4mp_decline_deals: " + std::to_string(static_cast<int32_t>(status)));
 	SCLuaUtil::RegisterLuaFunctionStatus nuclearStatus = SCLuaUtil::RegisterLuaFunction(pAdvisorSystem, "game", "sc4mp_nuclear_free_zone", NuclearFreeZoneCommand);
 	Log::Line("Registered game.sc4mp_nuclear_free_zone: " + std::to_string(static_cast<int32_t>(nuclearStatus)));
+	SCLuaUtil::RegisterLuaFunctionStatus meltdownStatus = SCLuaUtil::RegisterLuaFunction(pAdvisorSystem, "game", "sc4mp_report_meltdown", ReportMeltdownCommand);
+	Log::Line("Registered game.sc4mp_report_meltdown: " + std::to_string(static_cast<int32_t>(meltdownStatus)));
 	if (status == SCLuaUtil::RegisterLuaFunctionStatus::Ok)
 	{
 		registeredAdvisorSystem = pAdvisorSystem;
@@ -1479,6 +1497,20 @@ void GuardDialog::WarnOfMeltdown(const std::string& mayor, const std::string& ci
 	globals.emplace_back("sc4mp_meltdown_mayor", mayor);
 	globals.emplace_back("sc4mp_meltdown_city", city);
 	PushAdvice("meltdown", kNeighborMeltdownEvent, globals, false, 0, 0);
+}
+
+void GuardDialog::SetMeltdownHandler(MeltdownFunction handler)
+{
+	meltdownHandler = std::move(handler);
+}
+
+void GuardDialog::ReportMeltdown()
+{
+	Log::Line("A nuclear power plant exploded in the open city");
+	if (meltdownHandler)
+	{
+		meltdownHandler();
+	}
 }
 
 // Enacts the game's Nuclear Free Zone ordinance in the open city, when the player clicks the meltdown advice's link. It's made available
