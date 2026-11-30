@@ -184,6 +184,7 @@ def draw_autosave_notice():
 	plate.putalpha(mask)
 	image.alpha_composite(plate)
 	ImageDraw.Draw(image).rounded_rectangle(scaled(0, 0, width - 3, height - 4), 6 * SCALE, outline=OUTLINE + (255,), width=SCALE)
+	return finish(image)
 
 
 def draw_meltdown():
