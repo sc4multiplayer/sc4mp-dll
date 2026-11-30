@@ -496,6 +496,32 @@ void GuardDialog::Autosave()
 void GuardDialog::CitySaving()
 {
 	autosaveRequestedAt = 0;
+
+	// EXPERIMENT (not for merging): each deal's amounts at every save, to see what changes them
+	auto logDeals = [&]()
+	{
+		cISC4AppPtr pApp;
+		cISC4City* pCity = pApp->GetCity();
+		cISC4NeighborsSimulator* pSimulator = pCity ? reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator()) : nullptr;
+		if (!pSimulator)
+		{
+			return;
+		}
+		SC4List<cISC4NeighborDeal*> allDeals;
+		pSimulator->FindDealsAll(allDeals);
+		allDeals.ForEach([&](cISC4NeighborDeal*& pDeal)
+		{
+			if (!pDeal)
+			{
+				return;
+			}
+			int32_t otherX = 0;
+			int32_t otherZ = 0;
+			pDeal->GetRegionCellOnOtherSideOfConnection(otherX, otherZ);
+			Log::Line("EXP deal " + std::to_string(pDeal->GetType()) + " to " + std::to_string(otherX) + ", " + std::to_string(otherZ) + ": amount " + std::to_string(pDeal->GetAmount()) + ", last " + std::to_string(pDeal->GetLastAmount()) + ", inc " + std::to_string(pDeal->GetIncAmount()) + ", last inc " + std::to_string(pDeal->GetLastIncAmount()) + ", inc2 " + std::to_string(pDeal->GetIncAmount2()) + ", used " + std::to_string(pDeal->GetAmountUsed()) + ", cost " + std::to_string(pDeal->GetCost()) + ", flags " + std::to_string(pDeal->GetFlags()));
+		});
+	};
+	CrashGuard::Call("logging the deals", logDeals);
 }
 
 void GuardDialog::CitySaved()
