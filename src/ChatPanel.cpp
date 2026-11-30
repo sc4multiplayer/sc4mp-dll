@@ -57,10 +57,11 @@ static constexpr int32_t kChipHeight = 56;
 static constexpr int32_t kTitleBandHeight = 34;	// the frame's title band, by which the panel is dragged
 static constexpr int32_t kResizeCorner = 16;		// how far into a bottom corner a press resizes the panel, instead of dragging it
 static constexpr int32_t kRightMargin = 12;			// the chip and the open panel are in the view's top right corner
-static constexpr int32_t kTopMargin = 16;			// in the city view, whose corner is free
+static constexpr int32_t kTopMargin = 16;			// in the city view, whose corner is free at bigger sizes (at 800x600, the compass is there)
 static constexpr int32_t kChipBottomMargin = 48;	// above the city view's news ticker, and the region view's bottom bar
 static constexpr ULONGLONG kChipCheckInterval = 250;	// how often the chip checks whether a window of the game covers it
 static constexpr ULONGLONG kChipMoveDelay = 500;	// how long a new spot has to stay wanted before the chip moves, so it doesn't flicker
+static constexpr uint32_t kCompassID = 0xEA8CAD14;	// the city view's compass, along its top, with a window for each of the view's rotations (EA8CAD15 to EA8CAD18)
 static constexpr uint32_t kPuckID = 0x0987B48F;	// the city view's control panel (ui C973B411), which hides with the game's UI
 static constexpr ULONGLONG kUICheckInterval = 250;	// how often it's checked
 
@@ -2092,6 +2093,40 @@ cIGZWin* ChatPanel::GetCoveringWindow(int32_t left, int32_t top) const
 	return nullptr;
 }
 
+// Returns the bottom of the city view's compass, if the chip would be on it at a place, or 0. The game doesn't find
+// the compass at a point, as it isn't clicked, so it's looked for by its windows: the one for the view's rotation is shown.
+int32_t ChatPanel::GetCompassBottom(int32_t left, int32_t top) const
+{
+	if (!pParent)
+	{
+		return 0;
+	}
+
+	cIGZWin* pCompass = pParent->GetChildWindowFromID(kCompassID);
+	if (!pCompass || !pCompass->IsVisible())
+	{
+		return 0;
+	}
+
+	for (uint32_t id = kCompassID + 1; id <= kCompassID + 4; id++)
+	{
+		cIGZWin* pRotation = pCompass->GetChildWindowFromID(id);
+		if (!pRotation || !pRotation->IsVisible())
+		{
+			continue;
+		}
+
+		int32_t compassLeft = pCompass->GetL() + pRotation->GetL();
+		int32_t compassTop = pCompass->GetT() + pRotation->GetT();
+		if (compassLeft < left + kChipWidth && compassLeft + pRotation->GetW() > left && compassTop < top + kChipHeight && compassTop + pRotation->GetH() > top)
+		{
+			return compassTop + pRotation->GetH();
+		}
+	}
+
+	return 0;
+}
+
 // Moves the chip out of the way of a window of the game's that covers its home (eg. the bridge picker or the tutorial),
 // and back home once it's clear. Checked a few times a second, and only moved once the new spot has been wanted for a while.
 void ChatPanel::AvoidCoveringWindows()
@@ -2115,10 +2150,15 @@ void ChatPanel::AvoidCoveringWindows()
 	ChipSpot wanted = ChipSpot::Home;
 	int32_t wantedBottom = coverBottom;
 	cIGZWin* pCover = GetCoveringWindow(homeLeft, homeTop);
-	if (pCover)
+	int32_t compassBottom = GetCompassBottom(homeLeft, homeTop);
+	if (pCover || compassBottom > 0)
 	{
 		wanted = ChipSpot::Corner;
-		wantedBottom = pCover->GetT() + pCover->GetH() + 8;
+		wantedBottom = compassBottom + 8;
+		if (pCover && pCover->GetT() + pCover->GetH() + 8 > wantedBottom)
+		{
+			wantedBottom = pCover->GetT() + pCover->GetH() + 8;
+		}
 		if (wantedBottom + kChipHeight <= parentHeight - kChipBottomMargin && !GetCoveringWindow(homeLeft, wantedBottom))
 		{
 			wanted = ChipSpot::Below;

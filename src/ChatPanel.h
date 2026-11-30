@@ -151,6 +151,7 @@ private:
 
 	void GetChipPlace(ChipSpot spot, int32_t& left, int32_t& top) const;
 	cIGZWin* GetCoveringWindow(int32_t left, int32_t top) const;
+	int32_t GetCompassBottom(int32_t left, int32_t top) const;
 	void AvoidCoveringWindows();
 	void SetChildVisible(uint32_t id, bool visible);
 	bool SetKeyFilter(bool add);
