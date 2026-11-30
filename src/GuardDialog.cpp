@@ -288,7 +288,7 @@ void GuardDialog::CitySaved()
 	if (autosaveSaving)
 	{
 		autosaveSaving = false;
-		autosaveNoticeHideAt = std::max(GetTickCount64(), autosaveNoticeShown + kAutosaveNoticeMinimum);
+		autosaveNoticeHideAt = (std::max)(GetTickCount64(), autosaveNoticeShown + kAutosaveNoticeMinimum);
 	}
 }
 
@@ -500,7 +500,7 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	if (newAutosavePath)
 	{
 		autosavePath = *newAutosavePath;
-		autosaveInterval = static_cast<ULONGLONG>(std::max(newAutosaveMinutes, 0)) * 60 * 1000;
+		autosaveInterval = static_cast<ULONGLONG>((std::max)(newAutosaveMinutes, 0)) * 60 * 1000;
 		autosavePlayed = 0;
 		autosaveNow = newAutosaveNow;
 	}
