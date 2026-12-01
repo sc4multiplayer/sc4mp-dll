@@ -550,6 +550,7 @@ void GuardDialog::CityOpened(const std::string& path)
 	HideAutosaveNotice();
 	warnedPath.clear();
 	renamedPath.clear();
+	syncFailed = false;	// what failed was for the city that was open before
 	openedTime = GetTickCount64();
 
 	std::optional<Warning> claim;
@@ -720,7 +721,10 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	if (!newNeighborConnectionTiles.empty())
 	{
 		auto build = [&]() { BuildNeighborConnections(newNeighborConnectionsPath, newNeighborConnectionTiles, newNeighborConnectionsTitle, newNeighborConnectionsText, newNeighborAdvices); };
-		GuardedCall("building the neighbours' connections", build);
+		if (!GuardedCall("building the neighbours' connections", build))
+		{
+			syncFailed = true;
+		}
 	}
 
 	// Neighbours whose savegames were replaced, so the open city sees what changed there, eg. a new power plant they could sell
@@ -732,26 +736,42 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	}
 
 	// The open city's end of connections its neighbours removed (after the neighbours are reloaded, above)
-	if (!newRemovedConnections.empty() && IsOpenCity(newRemovedConnectionsPath))
+	if (!newRemovedConnections.empty())
 	{
 		auto remove = [&]() { RemoveNeighborConnections(newRemovedConnections); };
-		GuardedCall("removing the connections the neighbours removed", remove);
+		if (!IsOpenCity(newRemovedConnectionsPath) || !GuardedCall("removing the connections the neighbours removed", remove))
+		{
+			syncFailed = true;
+		}
 	}
 
 	// After the connections, since a deal needs one
 	for (const PendingDeals& pending : newNeighborDeals)
 	{
 		auto apply = [&]() { ApplyNeighborDeals(pending); };
-		GuardedCall("adding or cancelling the neighbours' deals", apply);
+		if (!GuardedCall("adding or cancelling the neighbours' deals", apply))
+		{
+			syncFailed = true;
+		}
 	}
 
-	// After all of the above, which the launcher posted before these
+	// After all of the above, which the launcher posted before these. If any of it (or what came in an earlier frame) failed or was
+	// skipped, the launcher isn't told, so its next push still starts from the copy the game had, and the server doesn't drop what
+	// the game never got.
 	for (const std::string& hashcode : newSyncedHashcodes)
 	{
-		if (syncedHandler)
+		if (syncFailed)
+		{
+			Log::Line("Not telling the launcher the game has the city's copy " + hashcode + ", since what came with it failed or was skipped");
+		}
+		else if (syncedHandler)
 		{
 			syncedHandler(hashcode);
 		}
+	}
+	if (!newSyncedHashcodes.empty())
+	{
+		syncFailed = false;	// what's posted from now on comes before the next one
 	}
 
 	if (newAutosavePath)
@@ -1310,6 +1330,7 @@ void GuardDialog::BuildNeighborConnections(const std::string& path, const std::v
 	if (!IsOpenCity(path))
 	{
 		Log::Line("Ignored new neighbour connections for a city that isn't open anymore: " + path);
+		syncFailed = true;
 		return;
 	}
 
@@ -1318,6 +1339,7 @@ void GuardDialog::BuildNeighborConnections(const std::string& path, const std::v
 	cISC4Region* pRegion = pApp->GetRegion();
 	if (!pCity->GetEstablished() || !pRegion)
 	{
+		syncFailed = true;
 		return;	// SC4 builds all of them when the city is established
 	}
 
@@ -1327,12 +1349,16 @@ void GuardDialog::BuildNeighborConnections(const std::string& path, const std::v
 	{
 		for (const std::pair<int32_t, int32_t>& tile : tiles)
 		{
-			ReloadNeighbor(tile.first, tile.second);
+			if (!ReloadNeighbor(tile.first, tile.second))
+			{
+				syncFailed = true;	// its connections can't be built without it
+			}
 		}
 
 		cIGZMessageServer2Ptr pMsgServ;
 		if (!pMsgServ)
 		{
+			syncFailed = true;
 			return;
 		}
 
@@ -1507,6 +1533,10 @@ void GuardDialog::RemoveNeighborConnections(const std::vector<Bridge::Connection
 			}
 		}
 	}
+	else
+	{
+		syncFailed = true;
+	}
 }
 
 // Adds the deals a neighbour made with the open city, and cancels the ones it cancelled, as the game does when the city loads: it reloads
@@ -1517,6 +1547,7 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 	if (!IsOpenCity(pending.path))
 	{
 		Log::Line("Ignored neighbour deals for a city that isn't open anymore: " + pending.path);
+		syncFailed = true;
 		return;
 	}
 
@@ -1524,6 +1555,7 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 	cISC4City* pCity = pApp->GetCity();
 	if (!pCity->GetEstablished())
 	{
+		syncFailed = true;
 		return;
 	}
 
@@ -1533,6 +1565,7 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 		cISC4NeighborsSimulator* pSimulator = reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());	// declared as intptr_t in the pinned gzcom-dll
 		if (!pSimulator || !ReloadNeighbor(pending.x, pending.z))
 		{
+			syncFailed = true;
 			return;
 		}
 

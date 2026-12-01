@@ -214,6 +214,7 @@ private:
 	std::string removedConnectionsPath;	// the open city, and its end of connections its neighbours removed, until the next frame
 	std::vector<Bridge::Connection> removedConnections;
 	std::vector<std::string> syncedHashcodes;	// until the next frame
+	bool syncFailed = false;	// something posted before the next synced hashcode failed or was skipped, so the game doesn't have all of it
 	std::map<std::string, ULONGLONG> lastAdviceTimes;	// when each kind of advice was last shown
 	std::vector<int32_t> declinableDeals;	// the deals the last new deal advice was about, and the neighbour they're with
 	int32_t declinableDealsX = 0;
