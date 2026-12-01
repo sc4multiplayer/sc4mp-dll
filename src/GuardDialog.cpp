@@ -38,9 +38,60 @@
 #include <map>
 #include <vector>
 
-// Sent by Reconcile Edges when it's done (per a decompilation of the Mac build). With the third value set, the open city's regional city builds
-// its end of every connection its neighbours have to it.
-static constexpr uint32_t kSC4MessageRegionalCityChanged = 0xCA63D517;
+// --- The service ---
+
+// A random ID, which must not be used by any other plugin
+static constexpr uint32_t kGuardDialogServiceID = 0x7B3E9AC0;
+
+// --- Dialogs (the claimed city warning, the claim prompt and the launcher's alerts) ---
+
+// The UI scripts in ui/ are packed into sc4mp-dll-ui.dat by tools/make-ui-dat.py. They all share this group, and each has its own
+// instance. The notices below use the same group.
+static constexpr uint32_t kDialogGroup = 0xC0E6A1C5;
+static constexpr uint32_t kDialogInstance = 0x5D2C7E43;	// ui/GuardDialog.ui: the claimed city warning
+static constexpr uint32_t kAlertInstance = 0x5D2C7E44;	// ui/AlertDialog.ui: the same dialog with one OK button, for the launcher's alerts
+static constexpr uint32_t kClaimInstance = 0x5D2C7E46;	// ui/ClaimDialog.ui: the same dialog with "Claim it" and "Not now", for the prompt to claim the open city
+
+// Window IDs inside the dialogs
+static constexpr uint32_t kDialogID = 0x7B3E9AC1;
+static constexpr uint32_t kTitleID = 0x7B3E9AC3;
+static constexpr uint32_t kSignID = 0x7B3E9ACA;
+static constexpr uint32_t kBackButtonID = 0x7B3E9AC7;
+static constexpr uint32_t kStayButtonID = 0x7B3E9AC9;
+
+// "<city> belongs to <owner>." wraps onto as many of these lines as it needs, and the windows below it move down. The
+// alert dialog has all of them; the warning only has the first six.
+static constexpr uint32_t kOwnerLineIDs[] = { 0x7B3E9AC4, 0x7B3E9AD0, 0x7B3E9AD1, 0x7B3E9AD2, 0x7B3E9AD3, 0x7B3E9AD4, 0x7B3E9AD5, 0x7B3E9AD6, 0x7B3E9AD7, 0x7B3E9AD8 };
+static constexpr uint32_t kBelowOwnerIDs[] = { 0x7B3E9AC5, 0x7B3E9AC6, kBackButtonID, kStayButtonID };
+static constexpr int32_t kLineWidth = 284;	// the owner lines' text windows (in GenBodyMedium), less their gutters
+static constexpr int32_t kLineHeight = 18;
+static constexpr int32_t kAlertSpare = 35;	// the space the alert has below its first line (beside its sign), which its next lines use before it grows
+static constexpr int32_t kTitleBandHeight = 34;	// the frame's title band, by which the warning is dragged
+
+// Timing and limits
+static constexpr ULONGLONG kPromptWait = 2000;	// a dialog of the game's this soon after the city opens (eg. to reconcile the edges) is answered first
+static constexpr ULONGLONG kUICheckInterval = 250;	// how often it checks whether the game's UI is hidden, like the chat panel
+static constexpr size_t kMaxAlerts = 3;	// a few failures in a row are shown one after another, not piled up
+
+// --- Autosave and its notice ---
+
+static constexpr uint32_t kAutosaveInstance = 0x5D2C7E45;	// ui/AutosaveDialog.ui: the notice shown while the city is autosaved
+static constexpr uint32_t kAutosaveID = 0x7B3E9AE1;
+static constexpr ULONGLONG kAutosaveNoticeLead = 300;	// milliseconds the notice is up before the game pauses to save, so it's drawn first
+static constexpr ULONGLONG kAutosaveNoticeMinimum = 2000;	// milliseconds the notice stays up at least, so it can be read
+static constexpr ULONGLONG kAutosaveNoticeMaximum = 60000;	// milliseconds it stays up at most, if the game never says it saved
+static constexpr ULONGLONG kAutosaveStartWait = 3000;	// milliseconds the game has to start saving once asked, or it isn't saving (eg. saving is disabled)
+
+// --- Region refresh notice ---
+
+static constexpr uint32_t kRefreshInstance = 0x5D2C7E47;	// ui/RefreshDialog.ui: the notice shown while the launcher refreshes the regions
+static constexpr uint32_t kRefreshID = 0x7B3E9AE5;
+static constexpr uint32_t kRefreshTextID = 0x7B3E9AE7;
+static constexpr uint32_t kRefreshBarID = 0x7B3E9AE8;
+static constexpr int32_t kRefreshBarWidth = 288;	// the bar's width in ui/RefreshDialog.ui, when the refresh is done
+static constexpr ULONGLONG kRefreshNoticeMaximum = 300000;	// milliseconds the notice stays up without word from the launcher, in case it never says the refresh is over
+
+// --- Advisor advice ---
 
 // The advice script's events (ui/NeighborAdvice.lua), one per kind of network, for a neighbour's new connections (transportation is for
 // launchers that don't tell them apart). Random IDs, which must not be used by the game or any other plugin.
@@ -62,44 +113,17 @@ static constexpr ULONGLONG kAdviceCooldown = 2 * 60 * 1000;
 static constexpr uint32_t kSC4AdviceSubjectClassID = 0x6A26D049;
 static constexpr uint32_t kSC4AdviceSubjectIID = 0x6A26D050;
 
-// A random ID, which must not be used by any other plugin
-static constexpr uint32_t kGuardDialogServiceID = 0x7B3E9AC0;
+// --- Neighbour connections and deals ---
 
-// The UI script in ui/GuardDialog.ui (packed into sc4mp-dll-ui.dat by tools/make-ui-dat.py) and its window IDs
-static constexpr uint32_t kDialogGroup = 0xC0E6A1C5;
-static constexpr uint32_t kDialogInstance = 0x5D2C7E43;
-static constexpr uint32_t kAlertInstance = 0x5D2C7E44;	// ui/AlertDialog.ui: the same dialog with one OK button, for the launcher's alerts
-static constexpr uint32_t kTitleID = 0x7B3E9AC3;
-static constexpr uint32_t kClaimInstance = 0x5D2C7E46;	// ui/ClaimDialog.ui: the same dialog with "Claim it" and "Not now", for the prompt to claim the open city
-static constexpr uint32_t kAutosaveInstance = 0x5D2C7E45;	// ui/AutosaveDialog.ui: the notice shown while the city is autosaved
-static constexpr uint32_t kAutosaveID = 0x7B3E9AE1;
-static constexpr ULONGLONG kAutosaveNoticeLead = 300;	// milliseconds the notice is up before the game pauses to save, so it's drawn first
-static constexpr ULONGLONG kAutosaveNoticeMinimum = 2000;	// milliseconds the notice stays up at least, so it can be read
-static constexpr ULONGLONG kAutosaveNoticeMaximum = 60000;	// milliseconds it stays up at most, if the game never says it saved
-static constexpr uint32_t kRefreshInstance = 0x5D2C7E47;	// ui/RefreshDialog.ui: the notice shown while the launcher refreshes the regions
-static constexpr uint32_t kRefreshID = 0x7B3E9AE5;
-static constexpr uint32_t kRefreshTextID = 0x7B3E9AE7;
-static constexpr uint32_t kRefreshBarID = 0x7B3E9AE8;
-static constexpr int32_t kRefreshBarWidth = 288;	// the bar's width in ui/RefreshDialog.ui, when the refresh is done
-static constexpr ULONGLONG kRefreshNoticeMaximum = 300000;	// milliseconds the notice stays up without word from the launcher, in case it never says the refresh is over
-static constexpr ULONGLONG kAutosaveStartWait = 3000;	// milliseconds the game has to start saving once asked, or it isn't saving (eg. saving is disabled)
-static constexpr uint32_t kDialogID = 0x7B3E9AC1;
-static constexpr uint32_t kSignID = 0x7B3E9ACA;
-static constexpr uint32_t kBackButtonID = 0x7B3E9AC7;
-static constexpr uint32_t kStayButtonID = 0x7B3E9AC9;
+// The message the game sends when the player finishes "Reconcile Edges". We send it ourselves because, when its third number is 1,
+// the game builds the open city's side of every road, rail, pipe and power line its neighbours bring to the border, the same work
+// it does when a city loads. (Found by decompiling the game.)
+static constexpr uint32_t kSC4MessageRegionalCityChanged = 0xCA63D517;
 
-// "<city> belongs to <owner>." wraps onto as many of these lines as it needs, and the windows below it move down. The
-// alert dialog has all of them; the warning only has the first six.
-static constexpr uint32_t kOwnerLineIDs[] = { 0x7B3E9AC4, 0x7B3E9AD0, 0x7B3E9AD1, 0x7B3E9AD2, 0x7B3E9AD3, 0x7B3E9AD4, 0x7B3E9AD5, 0x7B3E9AD6, 0x7B3E9AD7, 0x7B3E9AD8 };
-static constexpr uint32_t kBelowOwnerIDs[] = { 0x7B3E9AC5, 0x7B3E9AC6, kBackButtonID, kStayButtonID };
-static constexpr int32_t kLineWidth = 284;	// the owner lines' text windows (in GenBodyMedium), less their gutters
-static constexpr int32_t kLineHeight = 18;
-static constexpr int32_t kAlertSpare = 35;	// the space the alert has below its first line (beside its sign), which its next lines use before it grows
-static constexpr ULONGLONG kPromptWait = 2000;	// a dialog of the game's this soon after the city opens (eg. to reconcile the edges) is answered first
-static constexpr int32_t kDealEndedFlags = 0x4 | 0x40;	// a deal that was cancelled or ran out, as the launcher reads them from savegames
-static constexpr int32_t kTitleBandHeight = 34;	// the frame's title band, by which the warning is dragged
-static constexpr ULONGLONG kUICheckInterval = 250;	// how often it checks whether the game's UI is hidden, like the chat panel
-static constexpr size_t kMaxAlerts = 3;	// a few failures in a row are shown one after another, not piled up
+// The two flag bits the game sets on a deal that was cancelled or ran out (the launcher reads the same ones from savegames). We don't
+// know which bit means which, so either one counts as ended. Ended deals are skipped: the game removes them at the end of the month,
+// and a new deal of the same type takes their place, so they must not count as the deal the city has.
+static constexpr int32_t kDealEndedFlags = 0x4 | 0x40;
 
 // Splits text into lines that fit `width` pixels, breaking at spaces, and inside a word only if it's longer than a line
 static std::vector<std::wstring> WrapToWidth(const std::wstring& text, int32_t width)
