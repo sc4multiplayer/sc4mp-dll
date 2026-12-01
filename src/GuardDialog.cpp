@@ -790,6 +790,13 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	Autosave();
 	if (pAutosaveWin && autosaveNoticeHideAt && GetTickCount64() >= autosaveNoticeHideAt)
 	{
+		// Not saved yet, eg. a dialog of the game's was open all this time, so it's put off and comes with the notice again once it can be saved
+		if (autosaveSaveAt)
+		{
+			Log::Line("Putting off the autosave, since the city couldn't be saved while the notice was up");
+			autosaveSaveAt = 0;
+			autosaveNow = true;
+		}
 		HideAutosaveNotice();
 	}
 
