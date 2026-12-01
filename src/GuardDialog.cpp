@@ -1885,7 +1885,12 @@ void GuardDialog::DeclineNeighborDeals()
 // the neighbour's game may be months or years ahead or behind
 void GuardDialog::ShiftDealDates(cISC4City* pCity, cISC4NeighborDeal* pDeal)
 {
-	cIGZDate* pNow = pCity->GetSimulator()->GetSimDate();
+	cISC4Simulator* pSimulator = pCity->GetSimulator();
+	if (!pSimulator)
+	{
+		return;
+	}
+	cIGZDate* pNow = pSimulator->GetSimDate();
 	cIGZDate* pDate = nullptr;
 	if (!pNow || !pNow->Clone(&pDate) || !pDate)
 	{

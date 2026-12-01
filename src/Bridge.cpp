@@ -32,7 +32,11 @@ static std::vector<int32_t> ParseDealTypes(const std::string& text)
 		{
 			end = text.size();
 		}
-		types.push_back(static_cast<int32_t>(std::strtoul(text.substr(start, end - start).c_str(), nullptr, 16)));
+		// An empty item (eg. "a,,b" or a trailing comma) isn't a deal of type 0
+		if (end > start)
+		{
+			types.push_back(static_cast<int32_t>(std::strtoul(text.substr(start, end - start).c_str(), nullptr, 16)));
+		}
 		start = end + 1;
 	}
 	return types;
