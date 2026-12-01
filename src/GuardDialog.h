@@ -134,7 +134,7 @@ private:
 	void TakeOver(const std::string& path, const std::string& mayor);
 	void BuildNeighborConnections(const std::string& path, const std::vector<std::pair<int32_t, int32_t>>& tiles, const std::string& title, const std::string& text, const std::vector<Bridge::NeighborAdvice>& advices);
 	bool ShowNeighborAdvice(const Bridge::NeighborAdvice& advice);
-	bool PushAdvice(const std::string& key, uint32_t eventID, const std::vector<std::pair<std::string, std::string>>& globals, bool hasLocation, float x, float z);
+	bool PushAdvice(const std::string& key, uint32_t eventID, const std::vector<std::pair<std::string, std::string>>& globals, bool hasLocation, float x, float z, bool* pShown = nullptr);
 	bool ReloadNeighbor(int32_t x, int32_t z);
 
 	struct PendingDeals

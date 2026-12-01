@@ -1442,9 +1442,15 @@ bool GuardDialog::ShowNeighborAdvice(const Bridge::NeighborAdvice& advice)
 
 // Pushes the advice script's event `eventID` (ui/NeighborAdvice.lua) after setting the Lua `globals` its text uses, with the location its
 // go-to link jumps to, if it has one. A neighbour saving again and again shouldn't bring up an advisor every time, so each kind of advice
-// (`key`) waits a while before it's shown again; it still counts as shown. Returns false if it couldn't be pushed.
-bool GuardDialog::PushAdvice(const std::string& key, uint32_t eventID, const std::vector<std::pair<std::string, std::string>>& globals, bool hasLocation, float x, float z)
+// (`key`) waits a while before it's shown again; it still counts as shown. Returns false if it couldn't be pushed. `pShown`, if given, is
+// set to whether it was really pushed this time, not skipped.
+bool GuardDialog::PushAdvice(const std::string& key, uint32_t eventID, const std::vector<std::pair<std::string, std::string>>& globals, bool hasLocation, float x, float z, bool* pShown)
 {
+	if (pShown)
+	{
+		*pShown = false;
+	}
+
 	ULONGLONG now = GetTickCount64();
 	std::map<std::string, ULONGLONG>::iterator last = lastAdviceTimes.find(key);
 	if (last != lastAdviceTimes.end() && now - last->second < kAdviceCooldown)
@@ -1484,6 +1490,10 @@ bool GuardDialog::PushAdvice(const std::string& key, uint32_t eventID, const std
 	if (pushed)
 	{
 		lastAdviceTimes[key] = now;
+	}
+	if (pShown)
+	{
+		*pShown = pushed;
 	}
 	return pushed;
 }
@@ -1696,18 +1706,24 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 	bool advised = true;
 	if (!deals.added.empty())
 	{
-		// The deals the advice's Decline link cancels
-		declinableDealsX = pending.x;
-		declinableDealsSize = deals.neighborSize;
-		declinableDealsZ = pending.z;
-		declinableDeals = deals.added;
 		RegisterAdviceCommands();
 
 		std::vector<std::pair<std::string, std::string>> globals;
 		globals.emplace_back("sc4mp_neighbor_mayor", deals.mayor);
 		globals.emplace_back("sc4mp_neighbor_city", deals.city);
 		globals.emplace_back("sc4mp_neighbor_deals_added", deals.addedText);
-		advised = PushAdvice("deals added", kNeighborDealAddedEvent, globals, false, 0, 0) && advised;
+		bool shown = false;
+		advised = PushAdvice("deals added", kNeighborDealAddedEvent, globals, false, 0, 0, &shown) && advised;
+
+		// The deals the advice's Decline link cancels, only once it's really shown: skipped (eg. another neighbour's was just shown),
+		// the advice on screen is still about the deals before, and its Decline must not cancel these
+		if (shown)
+		{
+			declinableDealsX = pending.x;
+			declinableDealsSize = deals.neighborSize;
+			declinableDealsZ = pending.z;
+			declinableDeals = deals.added;
+		}
 	}
 	if (!deals.removed.empty())
 	{
