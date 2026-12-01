@@ -440,6 +440,14 @@ static bool IsDisasterOngoing(cISC4City* pCity)
 	return pDisasterLayer && pDisasterLayer->IsADisasterOngoing();
 }
 
+// The neighbours simulator of `pCity` (which must not be null). The pinned gzcom-dll says GetNeighborsSimulator returns a plain
+// number (intptr_t), because it has no type for the simulator. The game really returns a pointer to it, so we turn the number
+// back into a pointer of the type NeighborDeals.h declares. The result may be null, so each caller checks it.
+static cISC4NeighborsSimulator* GetNeighborsSimulator(cISC4City* pCity)
+{
+	return reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());
+}
+
 // Saves the open city when it's due (see `PostAutosave`): after enough time with it open, paused or not (players build while it's paused), and only while nothing modal (eg. a
 // dialog of the game's) is open and there's no disaster, since the game can't save then.
 //
@@ -1720,7 +1728,7 @@ void GuardDialog::ReloadSavedNeighbors(const std::vector<std::pair<int32_t, int3
 		{
 			ReloadNeighbor(tile.first, tile.second);
 		}
-		cISC4NeighborsSimulator* pSimulator = reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());
+		cISC4NeighborsSimulator* pSimulator = GetNeighborsSimulator(pCity);
 		if (pSimulator)
 		{
 			pSimulator->UpdateCommodityStats(pCity);	// what the city could buy or sell from its neighbours, as the game works out every month
@@ -1737,7 +1745,7 @@ void GuardDialog::RemoveNeighborConnections(const std::vector<Bridge::Connection
 	cISC4NeighborsSimulator* pSimulator = nullptr;
 	if (pCity && pCity->GetEstablished())
 	{
-		pSimulator = reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());
+		pSimulator = GetNeighborsSimulator(pCity);
 	}
 	if (pSimulator)
 	{
@@ -1792,7 +1800,7 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 
 	if (!deals.loaded)
 	{
-		cISC4NeighborsSimulator* pSimulator = reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());	// declared as intptr_t in the pinned gzcom-dll
+		cISC4NeighborsSimulator* pSimulator = GetNeighborsSimulator(pCity);
 		if (!pSimulator || !ReloadNeighbor(pending.x, pending.z))
 		{
 			syncFailed = true;
@@ -1952,7 +1960,7 @@ void GuardDialog::CancelDuplicateDeals()
 	{
 		return;
 	}
-	cISC4NeighborsSimulator* pSimulator = reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());
+	cISC4NeighborsSimulator* pSimulator = GetNeighborsSimulator(pCity);
 	if (!pSimulator)
 	{
 		return;
@@ -2042,7 +2050,7 @@ void GuardDialog::DeclineNeighborDeals()
 	{
 		return;
 	}
-	cISC4NeighborsSimulator* pSimulator = reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());
+	cISC4NeighborsSimulator* pSimulator = GetNeighborsSimulator(pCity);
 	if (!pSimulator)
 	{
 		return;
@@ -2135,7 +2143,7 @@ bool GuardDialog::ReloadNeighbor(int32_t x, int32_t z)
 	cISC4NeighborsSimulator* pSimulator = nullptr;
 	if (pCity)
 	{
-		pSimulator = reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());
+		pSimulator = GetNeighborsSimulator(pCity);
 	}
 	if (!pSimulator)
 	{
