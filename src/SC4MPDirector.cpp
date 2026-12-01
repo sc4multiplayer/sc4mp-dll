@@ -117,6 +117,7 @@ public:
 		bridge.SetStatusHandler([this](const std::string& state, const std::string& text) { chat.PostStatus(state, text); });
 		bridge.SetServerHandler([this](const std::string& name) { chat.PostServerName(name); });
 		bridge.SetProgressHandler([this](const std::string& text) { chat.PostProgress(text); });
+		bridge.SetRefreshHandler([this](const std::string& text, int32_t percent) { guard.PostRefresh(text, percent); });
 		bridge.SetGuardHandler([this](const std::string& owner, const std::string& city, const std::string& path) { guard.Post(owner, city, path); });
 		bridge.SetAlertHandler([this](const std::string& title, const std::string& text) { guard.PostAlert(title, text); });
 		bridge.SetClaimHandler([this](bool reset, const std::string& owner, const std::string& city, const std::string& path) { guard.PostClaim(reset, owner, city, path); });
@@ -163,6 +164,7 @@ public:
 		bridge.SetLostHandler([this]()
 		{
 			chat.PostStatus("disconnected", "Launcher closed");
+			guard.PostRefresh(std::string(), -1);	// a refresh it was doing is over
 			chat.Post("The SC4MP Launcher closed, so your saves won't reach the server.", false, std::string(), "[206,52,52]");
 			guard.PostAlert(
 				"Launcher closed",

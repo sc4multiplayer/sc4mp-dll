@@ -76,6 +76,12 @@ static constexpr uint32_t kAutosaveID = 0x7B3E9AE1;
 static constexpr ULONGLONG kAutosaveNoticeLead = 300;	// milliseconds the notice is up before the game pauses to save, so it's drawn first
 static constexpr ULONGLONG kAutosaveNoticeMinimum = 2000;	// milliseconds the notice stays up at least, so it can be read
 static constexpr ULONGLONG kAutosaveNoticeMaximum = 60000;	// milliseconds it stays up at most, if the game never says it saved
+static constexpr uint32_t kRefreshInstance = 0x5D2C7E47;	// ui/RefreshDialog.ui: the notice shown while the launcher refreshes the regions
+static constexpr uint32_t kRefreshID = 0x7B3E9AE5;
+static constexpr uint32_t kRefreshTextID = 0x7B3E9AE7;
+static constexpr uint32_t kRefreshBarID = 0x7B3E9AE8;
+static constexpr int32_t kRefreshBarWidth = 288;	// the bar's width in ui/RefreshDialog.ui, when the refresh is done
+static constexpr ULONGLONG kRefreshNoticeMaximum = 300000;	// milliseconds the notice stays up without word from the launcher, in case it never says the refresh is over
 static constexpr ULONGLONG kAutosaveStartWait = 3000;	// milliseconds the game has to start saving once asked, or it isn't saving (eg. saving is disabled)
 static constexpr uint32_t kDialogID = 0x7B3E9AC1;
 static constexpr uint32_t kSignID = 0x7B3E9ACA;
@@ -217,6 +223,7 @@ void GuardDialog::Stop()
 
 	Detach();
 	HideAutosaveNotice();
+	HideRefreshNotice();
 
 	cIGZFrameWork* pFramework = RZGetFrameWork();
 	if (pFramework)
@@ -380,6 +387,13 @@ void GuardDialog::SetAutosavingHandler(AutosavingFunction handler)
 	autosavingHandler = std::move(handler);
 }
 
+void GuardDialog::PostRefresh(const std::string& text, int32_t percent)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+
+	postedRefresh = std::make_pair(text, percent);	// only the latest matters
+}
+
 void GuardDialog::PostAutosave(const std::string& path, int32_t minutes, bool now)
 {
 	std::lock_guard<std::mutex> lock(inboxMutex);
@@ -538,6 +552,96 @@ void GuardDialog::ShowAutosaveNotice()
 	autosaveNoticeShown = GetTickCount64();
 	autosaveNoticeHideAt = autosaveNoticeShown + kAutosaveNoticeMaximum;
 	Log::Line("Showing the autosave notice");
+}
+
+// Shows the region refresh notice in the middle of the view (see ui/RefreshDialog.ui), or updates it if it's already up, with `text`
+// and the bar at `percent`
+void GuardDialog::ShowRefreshNotice(const std::string& text, int32_t percent)
+{
+	refreshUpdated = GetTickCount64();
+
+	if (!pRefreshWin)
+	{
+		cIGZWin* pNewParent = nullptr;
+		if (getParent)
+		{
+			pNewParent = getParent();
+		}
+		if (!pNewParent)
+		{
+			return;
+		}
+
+		cGZPersistResourceKey key(0x00000000, kDialogGroup, kRefreshInstance);
+		cIGZWin* pNewWin = nullptr;
+		if (!SC4UI::CreateWindowFromScript(key, pNewParent, kRefreshID, GZIID_cIGZWin, reinterpret_cast<void**>(&pNewWin)) || !pNewWin)
+		{
+			if (pNewWin)
+			{
+				pNewWin->Release();
+			}
+			Log::Line("Unable to create the refresh notice. Is sc4mp-dll-ui.dat in the Plugins folder?");
+			return;
+		}
+
+		pRefreshParent = pNewParent;
+		pRefreshParent->AddRef();
+		pRefreshWin = pNewWin;
+		pRefreshParent->ChildAdd(pRefreshWin);
+
+		// In the middle of the view, like the launcher's refresh window. The pinned gzcom-dll's GZWinMoveTo moves by an offset (see GZWinInterfaces.h).
+		int32_t dx = (pRefreshParent->GetW() - pRefreshWin->GetW()) / 2 - pRefreshWin->GetL();
+		int32_t dy = (pRefreshParent->GetH() - pRefreshWin->GetH()) / 2 - pRefreshWin->GetT();
+		pRefreshWin->GZWinMoveTo(dx, dy);
+		pRefreshWin->PullToFront();
+		pRefreshWin->ShowWindow();
+		Log::Line("Showing the refresh notice");
+	}
+
+	cRZAutoRefCount<cIGZWinText> pText;
+	if (pRefreshWin->GetChildAs(kRefreshTextID, kGZIID_cIGZWinText, pText.AsPPVoid()))
+	{
+		pText->SetCaption(cRZBaseString(text));
+	}
+
+	// No bar while the launcher can't tell how far it is (eg. before it knows how much there is to download)
+	cRZAutoRefCount<cIGZWin> pBar;
+	if (pRefreshWin->GetChildAs(kRefreshBarID, GZIID_cIGZWin, pBar.AsPPVoid()))
+	{
+		if (percent < 0)
+		{
+			pBar->HideWindow();
+		}
+		else
+		{
+			if (percent > 100)
+			{
+				percent = 100;
+			}
+			pBar->SetW(kRefreshBarWidth * percent / 100);
+			pBar->ShowWindow();
+		}
+	}
+	pRefreshWin->InvalidateSelf();
+}
+
+void GuardDialog::HideRefreshNotice()
+{
+	if (pRefreshWin)
+	{
+		if (pRefreshParent)
+		{
+			pRefreshParent->ChildDelete(pRefreshWin);
+			pRefreshParent->InvalidateSelf();
+		}
+		pRefreshWin->Release();
+		pRefreshWin = nullptr;
+	}
+	if (pRefreshParent)
+	{
+		pRefreshParent->Release();
+		pRefreshParent = nullptr;
+	}
 }
 
 void GuardDialog::HideAutosaveNotice()
@@ -711,6 +815,7 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	std::optional<std::string> newAutosavePath;
 	int32_t newAutosaveMinutes = 0;
 	bool newAutosaveNow = false;
+	std::optional<std::pair<std::string, int32_t>> newRefresh;
 	{
 		std::lock_guard<std::mutex> lock(inboxMutex);
 		warning.swap(pendingWarning);
@@ -730,6 +835,7 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 		newAutosavePath.swap(postedAutosavePath);
 		newAutosaveMinutes = postedAutosaveMinutes;
 		newAutosaveNow = postedAutosaveNow;
+		newRefresh.swap(postedRefresh);
 	}
 
 	reloadedNeighbors.clear();
@@ -819,6 +925,22 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 			autosaveNow = true;
 		}
 		HideAutosaveNotice();
+	}
+
+	if (newRefresh)
+	{
+		if (newRefresh->first.empty())
+		{
+			HideRefreshNotice();
+		}
+		else
+		{
+			ShowRefreshNotice(newRefresh->first, newRefresh->second);
+		}
+	}
+	if (pRefreshWin && GetTickCount64() - refreshUpdated >= kRefreshNoticeMaximum)
+	{
+		HideRefreshNotice();
 	}
 
 	// The game's own prompt just after the city opens comes first, since it's modal and in front: the warning waits for

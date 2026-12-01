@@ -45,6 +45,11 @@ public:
 	using ProgressHandler = std::function<void(const std::string& text)>;
 	void SetProgressHandler(ProgressHandler handler);
 
+	// Called on the bridge thread with how far the launcher's region refresh is (eg. "Refreshing regions... (42%)", and `percent`
+	// from 0 to 100, or -1 when it can't tell), or an empty `text` when it's over. Set it before Start().
+	using RefreshHandler = std::function<void(const std::string& text, int32_t percent)>;
+	void SetRefreshHandler(RefreshHandler handler);
+
 	// Called on the bridge thread when the launcher says the city saved at `path` belongs to another mayor (`owner`). Set it before Start().
 	using GuardHandler = std::function<void(const std::string& owner, const std::string& city, const std::string& path)>;
 	void SetGuardHandler(GuardHandler handler);
@@ -159,6 +164,7 @@ private:
 	StatusHandler statusHandler;
 	ServerHandler serverHandler;
 	ProgressHandler progressHandler;
+	RefreshHandler refreshHandler;
 	GuardHandler guardHandler;
 	ClaimHandler claimHandler;
 	AutosaveHandler autosaveHandler;
