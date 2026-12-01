@@ -475,7 +475,12 @@ void Bridge::HandleLine(const std::string& line)
 	else if (type == "autosave")
 	{
 		// The open city is the player's, so it's saved every so often
-		Log::Line("Launcher (autosave): " + message["path"] + " every " + message["minutes"] + " minutes" + (message["now"] == "true" ? ", and now" : ""));
+		std::string now;
+		if (message["now"] == "true")
+		{
+			now = ", and now";
+		}
+		Log::Line("Launcher (autosave): " + message["path"] + " every " + message["minutes"] + " minutes" + now);
 
 		if (autosaveHandler)
 		{

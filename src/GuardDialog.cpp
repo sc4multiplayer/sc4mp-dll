@@ -401,7 +401,11 @@ static bool IsDisasterOngoing(cISC4City* pCity)
 void GuardDialog::Autosave()
 {
 	ULONGLONG now = GetTickCount64();
-	ULONGLONG elapsed = autosaveLastTick ? now - autosaveLastTick : 0;
+	ULONGLONG elapsed = 0;
+	if (autosaveLastTick)
+	{
+		elapsed = now - autosaveLastTick;
+	}
 	autosaveLastTick = now;
 
 	if (autosavePath.empty() || !IsOpenCity(autosavePath))
@@ -410,7 +414,11 @@ void GuardDialog::Autosave()
 	}
 
 	cISC4AppPtr pApp;
-	cISC4City* pCity = pApp ? pApp->GetCity() : nullptr;
+	cISC4City* pCity = nullptr;
+	if (pApp)
+	{
+		pCity = pApp->GetCity();
+	}
 	if (!pCity || !pCity->GetEstablished())
 	{
 		return;
@@ -454,7 +462,14 @@ void GuardDialog::Autosave()
 		return;
 	}
 
-	Log::Line(autosaveNow ? "Saving the city to claim it" : "Autosaving the city");
+	if (autosaveNow)
+	{
+		Log::Line("Saving the city to claim it");
+	}
+	else
+	{
+		Log::Line("Autosaving the city");
+	}
 	autosaveNow = false;
 	autosavePlayed = 0;
 	if (autosavingHandler)
@@ -486,7 +501,11 @@ void GuardDialog::ShowAutosaveNotice()
 {
 	HideAutosaveNotice();
 
-	cIGZWin* pNewParent = getParent ? getParent() : nullptr;
+	cIGZWin* pNewParent = nullptr;
+	if (getParent)
+	{
+		pNewParent = getParent();
+	}
 	if (!pNewParent)
 	{
 		return;
@@ -518,7 +537,7 @@ void GuardDialog::ShowAutosaveNotice()
 
 	autosaveNoticeShown = GetTickCount64();
 	autosaveNoticeHideAt = autosaveNoticeShown + kAutosaveNoticeMaximum;
-	Log::Line("Showing the autosave notice at " + std::to_string(pAutosaveWin->GetL()) + ", " + std::to_string(pAutosaveWin->GetT()) + " (" + std::to_string(pAutosaveWin->GetW()) + " by " + std::to_string(pAutosaveWin->GetH()) + ") in a view " + std::to_string(pAutosaveParent->GetW()) + " by " + std::to_string(pAutosaveParent->GetH()) + (pAutosaveWin->IsVisible() ? ", visible" : ", hidden"));
+	Log::Line("Showing the autosave notice");
 }
 
 void GuardDialog::HideAutosaveNotice()
