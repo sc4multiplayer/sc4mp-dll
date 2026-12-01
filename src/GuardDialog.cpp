@@ -1579,7 +1579,8 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 			return;
 		}
 
-		// The deals the open city has with that neighbour, by type
+		// The deals the open city has with that neighbour, by type. Not those that were cancelled or ran out, which a new deal of the
+		// same type replaces.
 		std::vector<int32_t> existing;
 		int32_t cancelled = 0;
 		{
@@ -1587,6 +1588,10 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 			pSimulator->FindDealsAll(cityDeals);
 			cityDeals.ForEach([&](cISC4NeighborDeal*& pDeal)
 			{
+				if (!pDeal || pDeal->CheckFlagsOr(kDealEndedFlags))
+				{
+					return;
+				}
 				int32_t otherX = 0;
 				int32_t otherZ = 0;
 				pDeal->GetRegionCellOnOtherSideOfConnection(otherX, otherZ);
@@ -1851,6 +1856,10 @@ void GuardDialog::DeclineNeighborDeals()
 		pSimulator->FindDealsAll(cityDeals);
 		cityDeals.ForEach([&](cISC4NeighborDeal*& pDeal)
 		{
+			if (!pDeal)
+			{
+				return;
+			}
 			int32_t otherX = 0;
 			int32_t otherZ = 0;
 			pDeal->GetRegionCellOnOtherSideOfConnection(otherX, otherZ);
