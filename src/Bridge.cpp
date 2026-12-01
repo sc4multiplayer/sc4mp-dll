@@ -42,6 +42,22 @@ static std::vector<int32_t> ParseDealTypes(const std::string& text)
 	return types;
 }
 
+// Reads a city's size in tiles from the launcher, kept between 1 and 4 (the largest city in SimCity 4). A size of 0 or less, eg.
+// from a bad message, would match no tile and silently skip every deal, and a huge one could overflow when it's added to a tile.
+static int32_t ParseCitySize(const std::string& text)
+{
+	int32_t size = std::atoi(text.c_str());
+	if (size < 1)
+	{
+		size = 1;
+	}
+	if (size > 4)
+	{
+		size = 4;
+	}
+	return size;
+}
+
 Bridge::~Bridge()
 {
 	// Joining a thread while the DLL unloads can deadlock, so if Stop() wasn't called, let the thread die with the game
@@ -605,11 +621,11 @@ void Bridge::HandleLine(const std::string& line)
 			deals.cityZ = std::atoi(message["city_z"].c_str());
 			if (!message["city_size"].empty())
 			{
-				deals.citySize = std::atoi(message["city_size"].c_str());
+				deals.citySize = ParseCitySize(message["city_size"]);
 			}
 			if (!message["neighbor_size"].empty())
 			{
-				deals.neighborSize = std::atoi(message["neighbor_size"].c_str());
+				deals.neighborSize = ParseCitySize(message["neighbor_size"]);
 			}
 			deals.loaded = message["loaded"] == "true";
 			neighborDealsHandler(message["path"], std::atoi(message["x"].c_str()), std::atoi(message["z"].c_str()), message["title"], message["text"], deals);
