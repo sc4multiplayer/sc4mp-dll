@@ -1986,13 +1986,28 @@ void ChatPanel::ShowInput()
 void ChatPanel::ShowWindowTitle()
 {
 	ULONGLONG now = GetTickCount64();
-	if (!gameWindow || serverName.empty() || now - windowTitleChecked < kWindowTitleInterval)
+	if (serverName.empty() || now - windowTitleChecked < kWindowTitleInterval)
 	{
 		return;
 	}
 	windowTitleChecked = now;
 
-	HWND window = GetAncestor(gameWindow, GA_ROOT);
+	// The chat panel only knows the game's window once the window gets a message it watches (eg. the mouse moving over it), which may be
+	// a while after the player joins, so until then it's found among the game's windows
+	HWND window = nullptr;
+	if (gameWindow)
+	{
+		window = GetAncestor(gameWindow, GA_ROOT);
+	}
+	else
+	{
+		window = FindGameWindow();
+	}
+	if (!window)
+	{
+		return;
+	}
+
 	std::wstring title = Text::Utf8ToWide(std::string(kWindowTitle) + " - " + serverName);
 	wchar_t current[256] = {};
 	GetWindowTextW(window, current, static_cast<int>(std::size(current)));
@@ -2010,6 +2025,26 @@ void ChatPanel::ShowWindowTitle()
 
 // The game window's icon is SC4MP's (from the DLL's resources), big for the taskbar and Alt+Tab and small for the title bar, set
 // again if the game set its own
+// The game's main window: the visible top-level window of this process that no other window owns
+static BOOL CALLBACK FindGameWindowCallback(HWND window, LPARAM result)
+{
+	DWORD processID = 0;
+	GetWindowThreadProcessId(window, &processID);
+	if (processID == GetCurrentProcessId() && IsWindowVisible(window) && !GetWindow(window, GW_OWNER))
+	{
+		*reinterpret_cast<HWND*>(result) = window;
+		return FALSE;
+	}
+	return TRUE;
+}
+
+HWND ChatPanel::FindGameWindow()
+{
+	HWND window = nullptr;
+	EnumWindows(FindGameWindowCallback, reinterpret_cast<LPARAM>(&window));
+	return window;
+}
+
 void ChatPanel::ShowWindowIcon(HWND window)
 {
 	if (!bigIcon)
