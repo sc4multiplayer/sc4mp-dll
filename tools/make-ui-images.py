@@ -167,8 +167,8 @@ def draw_hint():
 
 
 def draw_autosave_notice():
-	"""Draws the background of the autosave notice: a small flat steel plate like the game's panels, with a soft shadow,
-	which the "Autosaving..." text is on."""
+	"""Draws the background of the autosave notice: a small steel plate like the game's panels, with a soft shadow, which
+	the "Autosaving..." text is on."""
 
 	width, height = AUTOSAVE_SIZE
 	image = Image.new("RGBA", (width * SCALE, height * SCALE))
@@ -177,7 +177,7 @@ def draw_autosave_notice():
 	ImageDraw.Draw(shadow).rounded_rectangle(scaled(2, 3, width - 1, height - 1), 6 * SCALE, fill=(0, 0, 0, 110))
 	image.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(1.5 * SCALE)))
 
-	plate = Image.new("RGBA", image.size, STEEL + (255,))
+	plate = gradient(image.size, (232, 238, 242), STEEL)
 	mask = Image.new("L", image.size, 0)
 	ImageDraw.Draw(mask).rounded_rectangle(scaled(0, 0, width - 3, height - 4), 6 * SCALE, fill=255)
 	plate.putalpha(mask)
