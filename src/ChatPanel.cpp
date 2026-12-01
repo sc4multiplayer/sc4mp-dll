@@ -2048,12 +2048,19 @@ HWND ChatPanel::FindGameWindow()
 
 void ChatPanel::ShowWindowIcon(HWND window)
 {
-	if (!bigIcon)
+	// Each loaded until it is, so one that failed is tried again next time rather than left out
+	if (!bigIcon || !smallIcon)
 	{
 		HMODULE module = nullptr;
 		GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&kWindowTitle), &module);
-		bigIcon = static_cast<HICON>(LoadImageW(module, MAKEINTRESOURCEW(IDI_SC4MP), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0));
-		smallIcon = static_cast<HICON>(LoadImageW(module, MAKEINTRESOURCEW(IDI_SC4MP), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
+		if (!bigIcon)
+		{
+			bigIcon = static_cast<HICON>(LoadImageW(module, MAKEINTRESOURCEW(IDI_SC4MP), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0));
+		}
+		if (!smallIcon)
+		{
+			smallIcon = static_cast<HICON>(LoadImageW(module, MAKEINTRESOURCEW(IDI_SC4MP), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
+		}
 		if (!bigIcon || !smallIcon)
 		{
 			Log::Line("Couldn't load the SC4MP icon: " + std::to_string(GetLastError()));
