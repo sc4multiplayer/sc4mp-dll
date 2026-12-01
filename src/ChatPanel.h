@@ -133,6 +133,7 @@ private:
 	void ShowTitle();
 	void ShowWindowTitle();
 	void ShowWindowIcon(HWND window);
+	static HWND FindGameWindow();
 	void ShowStatus();
 	void SetText(uint32_t id, const std::string& text);
 	void SetTip(uint32_t id, const std::string& text);
