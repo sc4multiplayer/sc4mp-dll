@@ -551,6 +551,8 @@ void GuardDialog::CityOpened(const std::string& path)
 	warnedPath.clear();
 	renamedPath.clear();
 	syncFailed = false;	// what failed was for the city that was open before
+	registeredAdvisorSystem = nullptr;	// the new city's advisor system may be at the same address as the last one's, but needs the command added again
+	declinableDeals.clear();	// the last city's
 	openedTime = GetTickCount64();
 
 	std::optional<Warning> claim;
