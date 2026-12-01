@@ -35,10 +35,10 @@ public:
 
 	// Starts updating every frame. `getParent` returns the city view's window, which the warning is shown in.
 	void Start(ParentFunction getParent);
+	void Stop();
 
 	// Called on the game thread with what `PostSynced` posted, once everything posted before it has been done
 	void SetSyncedHandler(SyncedFunction handler);
-	void Stop();
 
 	// Called on the game thread just before the city is autosaved, so the player can be told why the game pauses for a moment
 	void SetAutosavingHandler(AutosavingFunction handler);
@@ -48,6 +48,9 @@ public:
 
 	// Keeps the launcher's list of cities that belong to other mayors, cleared by `reset`. Safe to call from any thread.
 	void PostClaim(bool reset, const std::string& owner, const std::string& city, const std::string& path);
+
+	// Asks the player whether to claim the city saved at `path`, if it's still the open city by then (see `Warning`). Safe to call from any thread.
+	void PostClaimPrompt(const std::string& path, const std::string& title, const std::string& text, int32_t minutes);
 
 	// Sets the mayor name of the city saved at `path` to `mayor` on the next frame, if it's still the open city, when the
 	// launcher says the player is taking it over. It isn't saved here: the game writes it with the player's next save.
@@ -83,8 +86,6 @@ public:
 	// the game crash. On the game thread only.
 	template <typename Function>
 	bool GuardedCall(const char* what, Function& function);
-	// Asks the player whether to claim the city saved at `path`, if it's still the open city by then (see `Warning`). Safe to call from any thread.
-	void PostClaimPrompt(const std::string& path, const std::string& title, const std::string& text, int32_t minutes);
 
 	// Saves the city saved at `path` every `minutes` minutes (0 for never), while it's the open city, and on the next frame
 	// with `now`, without the game's save notice, when the launcher says it's the player's. Safe to call from any thread.
@@ -93,6 +94,15 @@ public:
 	// Shows the warning right away if the city saved at `path`, which just opened, is in the launcher's list, so it
 	// comes before the game's own prompts (eg. to reconcile the edges). Called on the game thread.
 	void CityOpened(const std::string& path);
+
+	// Called on the game thread when the game starts saving the open city
+	void CitySaving();
+
+	// Called on the game thread when the game has saved the open city, so the autosave notice goes once it's been read
+	void CitySaved();
+
+	// Removes the autosave notice, eg. when the city closes. On the game thread.
+	void HideAutosaveNotice();
 
 	// Shows one of the launcher's alerts (eg. "Save push failed! City already claimed.") in a dialog like the warning's,
 	// one at a time. Safe to call from any thread.
@@ -136,6 +146,8 @@ private:
 	bool ShowNeighborAdvice(const Bridge::NeighborAdvice& advice);
 	bool PushAdvice(const std::string& key, uint32_t eventID, const std::vector<std::pair<std::string, std::string>>& globals, bool hasLocation, float x, float z, bool* pShown = nullptr);
 	bool ReloadNeighbor(int32_t x, int32_t z);
+	void ReloadSavedNeighbors(const std::vector<std::pair<int32_t, int32_t>>& tiles);
+	void RemoveNeighborConnections(const std::vector<Bridge::Connection>& connections);
 
 	struct PendingDeals
 	{
@@ -152,18 +164,6 @@ private:
 	void RegisterAdviceCommands();
 	void Autosave();
 	void ShowAutosaveNotice();
-
-public:
-	// Called on the game thread when the game starts saving the open city
-	void CitySaving();
-
-	// Called on the game thread when the game has saved the open city, so the autosave notice goes once it's been read
-	void CitySaved();
-
-	// Removes the autosave notice, eg. when the city closes. On the game thread.
-	void HideAutosaveNotice();
-
-private:
 	void Close();
 	bool Click(uint32_t buttonID);
 	void StartDragging(int32_t x, int32_t y);
@@ -174,8 +174,6 @@ private:
 
 	static bool IsOpenCity(const std::string& path);
 
-	void ReloadSavedNeighbors(const std::vector<std::pair<int32_t, int32_t>>& tiles);
-	void RemoveNeighborConnections(const std::vector<Bridge::Connection>& connections);
 	// Whether tile `x`, `z` is in the city whose top left tile is `cityX`, `cityZ`, `size` tiles across. A deal has the tile of the
 	// cell at each end of its connection, which may be any tile of a large city.
 	static bool IsInCity(int32_t x, int32_t z, int32_t cityX, int32_t cityZ, int32_t size);

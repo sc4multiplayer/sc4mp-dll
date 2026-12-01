@@ -150,7 +150,6 @@ static std::vector<std::wstring> WrapToWidth(const std::wstring& text, int32_t w
 // The guard dialog, for the advice script's command, which the game calls without one
 static GuardDialog* spGuardDialog = nullptr;
 
-// game.sc4mp_decline_deals(), which the new deal advice's Decline link runs
 // Calls `function` in a guard, and if it faults, tells the player that SC4MP skipped it instead of letting the game crash
 template <typename Function>
 bool GuardDialog::GuardedCall(const char* what, Function& function)
@@ -163,6 +162,7 @@ bool GuardDialog::GuardedCall(const char* what, Function& function)
 	return false;
 }
 
+// game.sc4mp_decline_deals(), which the new deal advice's Decline link runs
 static int32_t DeclineNeighborDealsCommand(lua_State* pState)
 {
 	if (spGuardDialog)

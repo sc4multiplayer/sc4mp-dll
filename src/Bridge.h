@@ -110,12 +110,12 @@ public:
 		int32_t x = 0;
 		int32_t z = 0;
 	};
+	using NeighborConnectionsRemovedHandler = std::function<void(const std::string& path, int32_t x, int32_t z, const std::string& text, const std::vector<Connection>& connections)>;
+	void SetNeighborConnectionsRemovedHandler(NeighborConnectionsRemovedHandler handler);
+
 	// The launcher downloaded the server's copy of the open city (with md5 `hashcode`), which has what its neighbours changed in it
 	using SyncedHandler = std::function<void(const std::string& hashcode)>;
 	void SetSyncedHandler(SyncedHandler handler);
-
-	using NeighborConnectionsRemovedHandler = std::function<void(const std::string& path, int32_t x, int32_t z, const std::string& text, const std::vector<Connection>& connections)>;
-	void SetNeighborConnectionsRemovedHandler(NeighborConnectionsRemovedHandler handler);
 
 	// The launcher replaced the savegame of a city at tile `x`, `z` in the open city's region (`path` is the open city's savegame)
 	using NeighborSavedHandler = std::function<void(const std::string& path, int32_t x, int32_t z)>;

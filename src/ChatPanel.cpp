@@ -2024,8 +2024,6 @@ void ChatPanel::ShowWindowTitle()
 	}
 }
 
-// The game window's icon is SC4MP's (from the DLL's resources), big for the taskbar and Alt+Tab and small for the title bar, set
-// again if the game set its own
 // The game's main window: the visible top-level window of this process that no other window owns
 static BOOL CALLBACK FindGameWindowCallback(HWND window, LPARAM result)
 {
@@ -2046,6 +2044,8 @@ HWND ChatPanel::FindGameWindow()
 	return window;
 }
 
+// The game window's icon is SC4MP's (from the DLL's resources), big for the taskbar and Alt+Tab and small for the title bar, set
+// again if the game set its own
 void ChatPanel::ShowWindowIcon(HWND window)
 {
 	// Each loaded until it is, so one that failed is tried again next time rather than left out
