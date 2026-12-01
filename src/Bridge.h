@@ -71,7 +71,7 @@ public:
 	// What an advisor says about a neighbour's new connections to the open city, eg. that Ann of Alpha built a road up to it
 	struct NeighborAdvice
 	{
-		std::string advisor;	// "transportation", "power" or "water"; empty from launchers that don't send advice
+		std::string advisor;	// "road", "highway", "rail", "subway", "monorail", "power" or "water" ("transportation" from launchers that don't tell them apart); empty from launchers that don't send advice
 		std::string mayor;
 		std::string city;
 		std::string networks;	// eg. "a road", or "2 roads and an avenue"
@@ -82,7 +82,7 @@ public:
 
 	// The launcher replaced the savegame of the open city's neighbour at tile `x`, `z`, which has new connections to it.
 	// `text` is a line for the chat panel, eg. "Mayor Ann of Alpha has connected a road to your city.", which may be empty when
-	// the launcher sends the neighbour's connections in several messages, one per advisor.
+	// the launcher sends the neighbour's connections in several messages, one per advisor. Called on the bridge thread. Set it before Start().
 	using NeighborConnectionsHandler = std::function<void(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const NeighborAdvice& advice)>;
 	void SetNeighborConnectionsHandler(NeighborConnectionsHandler handler);
 
@@ -104,11 +104,13 @@ public:
 
 	// The launcher replaced the savegame of the open city's neighbour at tile `x`, `z`, which has new or cancelled deals with it,
 	// or the city was loaded with deals its neighbours made since it was saved. `text` is a line for the chat panel.
+	// Called on the bridge thread. Set it before Start().
 	using NeighborDealsHandler = std::function<void(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const NeighborDeals& deals)>;
 	void SetNeighborDealsHandler(NeighborDealsHandler handler);
 
 	// The open city's neighbour at tile `x`, `z` removed its end of connections to it: the open city's own end of them, as
 	// (type, x, z) like its region view has them (the cell just outside its edge). `text` is a line for the chat panel.
+	// Called on the bridge thread. Set it before Start().
 	struct Connection
 	{
 		uint32_t type = 0;
@@ -118,13 +120,16 @@ public:
 	using NeighborConnectionsRemovedHandler = std::function<void(const std::string& path, int32_t x, int32_t z, const std::string& text, const std::vector<Connection>& connections)>;
 	void SetNeighborConnectionsRemovedHandler(NeighborConnectionsRemovedHandler handler);
 
-	// The launcher downloaded the server's copy of the open city (with md5 `hashcode`), which has what its neighbours changed in it
+	// The launcher downloaded the server's copy of the open city (with md5 `hashcode`), which has what its neighbours changed in it.
+	// Called on the bridge thread. Set it before Start().
 	using SyncedHandler = std::function<void(const std::string& hashcode)>;
 	void SetSyncedHandler(SyncedHandler handler);
 
-	// The launcher replaced the savegame of a city at tile `x`, `z` in the open city's region (`path` is the open city's savegame)
+	// The launcher replaced the savegame of a city at tile `x`, `z` in the open city's region (`path` is the open city's savegame).
+	// Called on the bridge thread. Set it before Start().
 	using NeighborSavedHandler = std::function<void(const std::string& path, int32_t x, int32_t z)>;
 	void SetNeighborSavedHandler(NeighborSavedHandler handler);
+
 	// Called on the bridge thread when the launcher says to save the city saved at `path` every `minutes` minutes (0 for
 	// never), and right away with `now` (eg. a city the player just established, to claim it). Set it before Start().
 	using AutosaveHandler = std::function<void(const std::string& path, int32_t minutes, bool now)>;

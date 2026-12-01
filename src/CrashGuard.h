@@ -13,8 +13,9 @@ namespace CrashGuard
 	// Only the first call puts it in.
 	void Install();
 
-	// Calls `function(context)`, and returns false with the fault's code in `code` if it faults. No C++ objects are unwound when it
-	// does, so `function` must not rely on its destructors (eg. a lock) for anything but memory.
+	// Calls `function(context)`, and returns false with the fault's code in `code` if it faults. If it faults, the function stops
+	// in the middle and the clean-up of its local objects never runs, so it must not hold a lock or anything else that has to be
+	// released, or the game may freeze later. (Memory that isn't freed is only a small leak.)
 	bool CallRaw(void (*function)(void*), void* context, uint32_t& code);
 
 	// Calls `function`, and if it faults, logs that `what` failed and returns false instead of crashing the game

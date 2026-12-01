@@ -441,7 +441,16 @@ static bool IsDisasterOngoing(cISC4City* pCity)
 }
 
 // Saves the open city when it's due (see `PostAutosave`): after enough time with it open, paused or not (players build while it's paused), and only while nothing modal (eg. a
-// dialog of the game's) is open and there's no disaster, since the game can't save then
+// dialog of the game's) is open and there's no disaster, since the game can't save then.
+//
+// An autosave goes through these steps, one or more frames apart. The fields say which step it's at:
+//   1. Waiting: until it's due (`autosavePlayed` reaches `autosaveInterval`, or `autosaveNow` is set).
+//   2. Notice shown: our notice goes up first, because the game doesn't draw while it saves (`autosaveSaveAt` is when to save).
+//   3. Save asked: the game is asked to save (`autosaveSaving` is set, and `autosaveRequestedAt` is when it was asked).
+//   4. Game saving: the game says it started (CitySaving clears `autosaveRequestedAt`). If it doesn't start within
+//      kAutosaveStartWait, it isn't going to, and the notice is hidden.
+//   5. Done: the game says it saved (CitySaved clears `autosaveSaving` and sets `autosaveNoticeHideAt`).
+//   6. Notice hidden: once it has been up long enough to read (OnTick, at `autosaveNoticeHideAt`).
 void GuardDialog::Autosave()
 {
 	ULONGLONG now = GetTickCount64();
@@ -486,7 +495,9 @@ void GuardDialog::Autosave()
 			autosaveSaveAt = 0;
 			autosaveSaving = true;
 			autosaveRequestedAt = now;
-			pApp->RequestSaveCity(false, false);	// false: not the game's own "saved" notice; false: also the region view's picture of the city, like Ctrl+S
+			// First false: don't show the game's "City saved" message, since we show our own notice. Second false: a full save that
+			// also updates the city's picture in the region view, like Ctrl+S.
+			pApp->RequestSaveCity(false, false);
 		}
 		return;
 	}
@@ -921,9 +932,9 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 		}
 	}
 
-	// After all of the above, which the launcher posted before these. If any of it (or what came in an earlier frame) failed or was
-	// skipped, the launcher isn't told, so its next push still starts from the copy the game had, and the server doesn't drop what
-	// the game never got.
+	// Tell the launcher the game now has the server's version of this city, but only if everything that came with it was applied
+	// (the launcher posted all of it before these, in this frame or an earlier one). If anything failed, we stay quiet, so the
+	// launcher keeps treating the game as out of date and the server doesn't throw away changes the game never got.
 	for (const std::string& hashcode : newSyncedHashcodes)
 	{
 		if (syncFailed)
@@ -1503,17 +1514,18 @@ void GuardDialog::TakeOver(const std::string& path, const std::string& mayor)
 	cISC4AppPtr pApp;
 	cISC4City* pCity = pApp->GetCity();
 
-	// Slot 17, as in upstream gzcom-dll, which declares it void, so its result isn't used. The game keeps text as UTF-8.
+	// The pinned SDK gets this function's return type wrong, so we ignore what it returns. The game keeps text as UTF-8.
 	pCity->SetMayorName(cRZBaseString(mayor.c_str()));
 	renamedPath = path;
 
 	Log::Line("Set the mayor name to " + mayor + " for this takeover");
 }
 
-// SC4 builds a city's end of its neighbours' connections when it loads the city. When the launcher replaced a neighbour's
-// savegame while the city is open, the neighbour is reloaded from it, then the game is sent the message Reconcile Edges sends
-// when it's done (city-changed, third value set), which builds the open city's end of every connection its neighbours have to
-// it, the same way as on load. The terrain changes are Reconcile Edges' own and come before that message, so they aren't made.
+// SC4 builds a city's side of its neighbours' connections when it loads the city. When the launcher replaced a neighbour's
+// savegame while the city is open, we read the neighbour again from it, then send the game the message Reconcile Edges sends
+// when it's done (see kSC4MessageRegionalCityChanged). That builds the connections the same way as when the city loads.
+// We only send that final message, so the game builds the connections but doesn't change the terrain along the edge, the
+// way Reconcile Edges would beforehand.
 void GuardDialog::BuildNeighborConnections(const std::string& path, const std::vector<std::pair<int32_t, int32_t>>& tiles, const std::string& title, const std::string& text, const std::vector<Bridge::NeighborAdvice>& advices)
 {
 	if (!IsOpenCity(path))
@@ -1564,7 +1576,7 @@ void GuardDialog::BuildNeighborConnections(const std::string& path, const std::v
 		message.SetData1(0);
 		message.SetData2(1);
 		message.SetData3(1);
-		message.AddRef();	// it's on the stack, so it must never be released to zero
+		message.AddRef();	// it's a local variable, so its count must never drop to zero, or the game would try to free it
 		pMsgServ->MessageSend(static_cast<cIGZMessage2Standard*>(&message));	// the game reads it as a cIGZMessage2Standard
 
 		Log::Line("Built the open city's end of its neighbours' connections");
@@ -1639,8 +1651,10 @@ bool GuardDialog::ShowNeighborAdvice(const Bridge::NeighborAdvice& advice)
 
 // Pushes the advice script's event `eventID` (ui/NeighborAdvice.lua) after setting the Lua `globals` its text uses, with the location its
 // go-to link jumps to, if it has one. A neighbour saving again and again shouldn't bring up an advisor every time, so each kind of advice
-// (`key`) waits a while before it's shown again; it still counts as shown. Returns false if it couldn't be pushed. `pShown`, if given, is
-// set to whether it was really pushed this time, not skipped.
+// (`key`) waits a while (kAdviceCooldown) before it's shown again.
+// Returns false only if the advice couldn't be pushed. It returns true even when it skipped the advice because of that wait, since the
+// player was just told about the same kind of change; that's why no fallback alert appears then. `pShown`, if given, is set to whether
+// it was really pushed this time, not skipped.
 bool GuardDialog::PushAdvice(const std::string& key, uint32_t eventID, const std::vector<std::pair<std::string, std::string>>& globals, bool hasLocation, float x, float z, bool* pShown)
 {
 	if (pShown)
@@ -1836,7 +1850,8 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 			}
 			pNeighbor->UpdateLocalDeals();	// as the game does before reading them when the city loads
 
-			// The pinned gzcom-dll declares GetLocalDeals with a std::list, but the game fills in its own list, which is passed by reference all the same
+			// The pinned gzcom-dll says GetLocalDeals takes a std::list, but the game really fills in its own kind of list, which
+			// SC4List matches. Either way the game only gets the list's address, so we can hand it our SC4List.
 			SC4List<cISC4NeighborDeal*> neighborDeals;
 			pNeighbor->GetLocalDeals(reinterpret_cast<std::list<cISC4NeighborDeal*>&>(neighborDeals));
 			neighborDeals.ForEach([&](cISC4NeighborDeal*& pNeighborDeal)
@@ -2146,8 +2161,9 @@ bool GuardDialog::ReloadNeighbor(int32_t x, int32_t z)
 		return false;
 	}
 
-	// The pinned gzcom-dll declares these with cISC4RegionalCity*, where the game uses a pointer to its own reference-counted
-	// holder of the regional city. The pointer GetCity returns is only passed back to ReloadCity, never used, so either works.
+	// The pinned gzcom-dll says GetCity returns a cISC4RegionalCity*, but the game really returns the region's own reference to the
+	// city, and its ReloadCity takes that same kind of reference. We never use the pointer ourselves: we only hand the pointer the
+	// region gave us straight back to the region, so its real type doesn't matter here. This was checked in game.
 	cISC4RegionalCity* pNeighbor = pRegion->GetCity(static_cast<uint32_t>(x), static_cast<uint32_t>(z));
 	if (!pNeighbor)
 	{

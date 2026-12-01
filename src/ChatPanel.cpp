@@ -2015,9 +2015,11 @@ void ChatPanel::ShowWindowTitle()
 	ShowWindowIcon(window);
 	if (title.compare(0, std::size(current) - 1, current) != 0)
 	{
+		// Logged only when the title changes. On some systems the game's window can't hold non-English letters, so the title never
+		// matches and is set again every 2 seconds; logging each time would flood the log.
 		if (title != windowTitle)
 		{
-			Log::Line("Game window title: " + std::string(kWindowTitle) + " - " + serverName);	// once, since a window that isn't Unicode never matches a name that isn't ASCII
+			Log::Line("Game window title: " + std::string(kWindowTitle) + " - " + serverName);
 		}
 		windowTitle = title;
 		SetWindowTextW(window, title.c_str());

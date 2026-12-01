@@ -4,8 +4,9 @@
 #include "GZServPtrs.h"
 #include <type_traits>
 
-// The game's neighbours simulator and neighbour deals, which the pinned gzcom-dll doesn't have. The slots are in the game's order
-// (as in newer gzcom-dll), so every one up to the last used must be declared, overloads included, in the same order.
+// The game's neighbours simulator and neighbour deals, which the pinned gzcom-dll doesn't have (newer gzcom-dll has them in the same order).
+// The game finds each function by its position in this list, not by its name, so every function up to the last one we call must be
+// listed in the game's order, even ones we never use (overloads included).
 
 class cIGZDate;
 class cISC4City;
@@ -13,10 +14,12 @@ class cISC4NeighborConnection;
 class cISC4Occupant;
 class cISC4RegionalCity;
 
-// The game's linked list: one pointer to a root node, whose `next` and `prev` are the first and last nodes. The game adds and
-// removes nodes with its allocator, so this one does too. Only what reading a list the game fills in needs. Values that are
-// pointers hold a reference, like the game's reference-counted pointers (which the pinned gzcom-dll's cRZAutoRefCount can't stand
-// in for, since it has a virtual destructor and so isn't the same size).
+// The game's linked list, so we can pass one to the game and read what it puts in.
+// It is one pointer to a root node. The root's `next` is the first node and its `prev` is the last.
+// The game adds and removes nodes with its own allocator, so this class uses the same one.
+// It only has what reading a list the game fills in needs.
+// When the values are pointers, each one holds a reference, which is released when the list goes away.
+// We can't use the pinned gzcom-dll's cRZAutoRefCount for that: it has a virtual destructor, which makes it a different size.
 template <typename T>
 class SC4List
 {
