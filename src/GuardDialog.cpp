@@ -622,7 +622,9 @@ void GuardDialog::ShowRefreshNotice(const std::string& text, int32_t percent)
 			pBar->ShowWindow();
 		}
 	}
-	pRefreshWin->InvalidateSelf();
+
+	// The view under it too, since the first frame after it's put in can leave the bar drawn where it was before it was moved
+	pRefreshWin->InvalidateSelfAndParents();
 }
 
 void GuardDialog::HideRefreshNotice()
