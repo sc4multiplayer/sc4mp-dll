@@ -5,9 +5,15 @@
 #include <DbgHelp.h>
 
 static LPTOP_LEVEL_EXCEPTION_FILTER sPreviousFilter = nullptr;
+static LONG sInFilter = 0;	// the filter is running, so a filter that calls back into it (eg. one put in after it) doesn't loop forever
 
 static LONG WINAPI WriteCrashDump(EXCEPTION_POINTERS* pExceptionPointers)
 {
+	if (InterlockedExchange(&sInFilter, 1))
+	{
+		return EXCEPTION_CONTINUE_SEARCH;
+	}
+
 	std::time_t now = std::time(nullptr);
 	std::tm local{};
 	localtime_s(&local, &now);
@@ -42,21 +48,26 @@ static LONG WINAPI WriteCrashDump(EXCEPTION_POINTERS* pExceptionPointers)
 	std::snprintf(addressText, sizeof(addressText), "%p", pExceptionPointers->ExceptionRecord->ExceptionAddress);
 	Log::Line(std::string("The game crashed (") + codeText + " at " + addressText + "), so a crash dump was written next to this log");
 
+	LONG result = EXCEPTION_CONTINUE_SEARCH;
 	if (sPreviousFilter)
 	{
-		return sPreviousFilter(pExceptionPointers);
+		result = sPreviousFilter(pExceptionPointers);
 	}
-	return EXCEPTION_CONTINUE_SEARCH;
+	InterlockedExchange(&sInFilter, 0);
+	return result;
 }
 
 void CrashGuard::Install()
 {
-	// Again after the game (or another plugin) may have put in its own, which then runs after this one
-	LPTOP_LEVEL_EXCEPTION_FILTER previous = SetUnhandledExceptionFilter(WriteCrashDump);
-	if (previous != WriteCrashDump)
+	// Once: put in again, it would keep a filter put in after it (which calls this one) as the one to call next, and loop forever
+	static bool installed = false;
+	if (installed)
 	{
-		sPreviousFilter = previous;
+		return;
 	}
+	installed = true;
+
+	sPreviousFilter = SetUnhandledExceptionFilter(WriteCrashDump);
 }
 
 bool CrashGuard::CallRaw(void (*function)(void*), void* context, uint32_t& code)
