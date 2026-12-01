@@ -4,10 +4,12 @@
 -- Advice for SC4MP: an advisor tells the player when a neighbouring mayor has connected a network to their city, or made or cancelled a
 -- deal with it, while it's open or since it was last saved.
 -- The DLL sets the globals below, then pushes the event for the advisor, with the connection's location as the event's subject.
--- Each advisor has its own networks, since the game may fill in the text of all three after the DLL has pushed them.
+-- Each advice has its own globals (eg. its neighbour's mayor and city), since the game may fill in the text of all of them after the DLL
+-- has pushed them, by when another advice about another neighbour may have set its own.
 --
---    sc4mp_neighbor_mayor                    -- eg. "Ann"
---    sc4mp_neighbor_city                     -- eg. "Alpha"
+--    sc4mp_neighbor_<advice>_mayor           -- eg. "Ann", where <advice> is one of transportation, road, highway, rail, subway,
+--                                            -- monorail, power, water, deals_added and deals_removed
+--    sc4mp_neighbor_<advice>_city            -- eg. "Alpha"
 --    sc4mp_neighbor_transportation_networks  -- eg. "a road", or "2 roads and a rail" (from launchers that don't tell them apart)
 --    sc4mp_neighbor_road_networks            -- eg. "a road", or "2 roads and an avenue"
 --    sc4mp_neighbor_highway_networks         -- eg. "a highway"
@@ -24,8 +26,26 @@
 -- The event IDs must match the DLL's (GuardDialog.cpp). The texts are also in the game's text database (as `text@<id>`), which
 -- `tools/make-ui-dat.py` writes from this file, since the game shows an error for text that isn't in it.
 
-sc4mp_neighbor_mayor = ""
-sc4mp_neighbor_city = ""
+sc4mp_neighbor_transportation_mayor = ""
+sc4mp_neighbor_transportation_city = ""
+sc4mp_neighbor_road_mayor = ""
+sc4mp_neighbor_road_city = ""
+sc4mp_neighbor_highway_mayor = ""
+sc4mp_neighbor_highway_city = ""
+sc4mp_neighbor_rail_mayor = ""
+sc4mp_neighbor_rail_city = ""
+sc4mp_neighbor_subway_mayor = ""
+sc4mp_neighbor_subway_city = ""
+sc4mp_neighbor_monorail_mayor = ""
+sc4mp_neighbor_monorail_city = ""
+sc4mp_neighbor_power_mayor = ""
+sc4mp_neighbor_power_city = ""
+sc4mp_neighbor_water_mayor = ""
+sc4mp_neighbor_water_city = ""
+sc4mp_neighbor_deals_added_mayor = ""
+sc4mp_neighbor_deals_added_city = ""
+sc4mp_neighbor_deals_removed_mayor = ""
+sc4mp_neighbor_deals_removed_city = ""
 sc4mp_neighbor_transportation_networks = ""
 sc4mp_neighbor_road_networks = ""
 sc4mp_neighbor_highway_networks = ""
@@ -58,7 +78,7 @@ a.trigger = "1"
 a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
 a.frequency = 1
 a.title = [[text@00cd9044 All Roads Lead to #city#]]
-a.message = [[text@82026bd0 Mayor #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has just built #s@sc4mp_neighbor_transportation_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our city limits</a>, and I've had our crews finish the job on our side. More ways in and out of #city# means more commuters, more customers and more trucks full of goods, so keep an eye on the traffic it brings! Now that we're connected, it might be worth seeing what kind of <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">neighbor deals</a> they'll make with us.]]
+a.message = [[text@82026bd0 Mayor #s@sc4mp_neighbor_transportation_mayor# of #s@sc4mp_neighbor_transportation_city# has just built #s@sc4mp_neighbor_transportation_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our city limits</a>, and I've had our crews finish the job on our side. More ways in and out of #city# means more commuters, more customers and more trucks full of goods, so keep an eye on the traffic it brings! Now that we're connected, it might be worth seeing what kind of <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">neighbor deals</a> they'll make with us.]]
 a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
 a.mood = advice_moods.GREAT_JOB
 
@@ -70,8 +90,8 @@ a.event = sc4mp_events.NEIGHBOR_CONNECTION_ROAD
 a.trigger = "1"
 a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
 a.frequency = 1
-a.title = [[text@f55415d1 Road Trip to #s@sc4mp_neighbor_city#]]
-a.message = [[text@0e0bed27 Mayor #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has just built #s@sc4mp_neighbor_road_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our city limits</a>, and I've had our crews pave our side. More ways in and out of #city# means more commuters, more customers and more trucks full of goods, so keep an eye on the traffic it brings! Now that we're connected, it might be worth seeing what kind of <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">neighbor deals</a> they'll make with us.]]
+a.title = [[text@f55415d1 Road Trip to #s@sc4mp_neighbor_road_city#]]
+a.message = [[text@0e0bed27 Mayor #s@sc4mp_neighbor_road_mayor# of #s@sc4mp_neighbor_road_city# has just built #s@sc4mp_neighbor_road_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our city limits</a>, and I've had our crews pave our side. More ways in and out of #city# means more commuters, more customers and more trucks full of goods, so keep an eye on the traffic it brings! Now that we're connected, it might be worth seeing what kind of <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">neighbor deals</a> they'll make with us.]]
 a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
 a.mood = advice_moods.GREAT_JOB
 
@@ -84,7 +104,7 @@ a.trigger = "1"
 a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
 a.frequency = 1
 a.title = [[text@02b81af4 #city# Merges onto the Highway]]
-a.message = [[text@f66e46db Mayor #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has run #s@sc4mp_neighbor_highway_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our city limits</a>, and our crews have finished the lanes on our side. Fast trips to the region's jobs and shops will bring plenty of commuters our way, so make sure our on-ramps can handle the rush!]]
+a.message = [[text@f66e46db Mayor #s@sc4mp_neighbor_highway_mayor# of #s@sc4mp_neighbor_highway_city# has run #s@sc4mp_neighbor_highway_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our city limits</a>, and our crews have finished the lanes on our side. Fast trips to the region's jobs and shops will bring plenty of commuters our way, so make sure our on-ramps can handle the rush!]]
 a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
 a.mood = advice_moods.GREAT_JOB
 
@@ -96,8 +116,8 @@ a.event = sc4mp_events.NEIGHBOR_CONNECTION_RAIL
 a.trigger = "1"
 a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
 a.frequency = 1
-a.title = [[text@4d4b0ee5 All Aboard for #s@sc4mp_neighbor_city#]]
-a.message = [[text@26f45f17 Mayor #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has laid #s@sc4mp_neighbor_rail_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our city limits</a>, and I've had our crews lay the track on our side. Trains can now carry freight and passengers between our cities, so a station or two near the border would put it to good use!]]
+a.title = [[text@4d4b0ee5 All Aboard for #s@sc4mp_neighbor_rail_city#]]
+a.message = [[text@26f45f17 Mayor #s@sc4mp_neighbor_rail_mayor# of #s@sc4mp_neighbor_rail_city# has laid #s@sc4mp_neighbor_rail_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our city limits</a>, and I've had our crews lay the track on our side. Trains can now carry freight and passengers between our cities, so a station or two near the border would put it to good use!]]
 a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
 a.mood = advice_moods.GREAT_JOB
 
@@ -109,8 +129,8 @@ a.event = sc4mp_events.NEIGHBOR_CONNECTION_SUBWAY
 a.trigger = "1"
 a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
 a.frequency = 1
-a.title = [[text@cc8c317b Going Underground with #s@sc4mp_neighbor_city#]]
-a.message = [[text@b350586b Mayor #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has dug #s@sc4mp_neighbor_subway_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our city limits</a>, and our crews have finished the tunnel on our side. Commuters can now ride between our cities without ever seeing daylight, as long as we give them some subway stations to use it!]]
+a.title = [[text@cc8c317b Going Underground with #s@sc4mp_neighbor_subway_city#]]
+a.message = [[text@b350586b Mayor #s@sc4mp_neighbor_subway_mayor# of #s@sc4mp_neighbor_subway_city# has dug #s@sc4mp_neighbor_subway_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our city limits</a>, and our crews have finished the tunnel on our side. Commuters can now ride between our cities without ever seeing daylight, as long as we give them some subway stations to use it!]]
 a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
 a.mood = advice_moods.GREAT_JOB
 
@@ -123,7 +143,7 @@ a.trigger = "1"
 a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
 a.frequency = 1
 a.title = [[text@ff0e1283 #city# Rides the Monorail]]
-a.message = [[text@f8c3da56 Mayor #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has built #s@sc4mp_neighbor_monorail_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our city limits</a>, and I've had our crews extend it on our side. Sleek, quick and high above the traffic! A monorail station near the border will get our commuters riding.]]
+a.message = [[text@f8c3da56 Mayor #s@sc4mp_neighbor_monorail_mayor# of #s@sc4mp_neighbor_monorail_city# has built #s@sc4mp_neighbor_monorail_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our city limits</a>, and I've had our crews extend it on our side. Sleek, quick and high above the traffic! A monorail station near the border will get our commuters riding.]]
 a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
 a.mood = advice_moods.GREAT_JOB
 
@@ -136,7 +156,7 @@ a.trigger = "1"
 a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
 a.frequency = 1
 a.title = [[text@93224c3f #city# Gets Plugged In]]
-a.message = [[text@f8e63de8 Good news, Mayor! #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has strung #s@sc4mp_neighbor_power_networks# all the way to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our border</a>, and I've hooked it up on our end. That means we can <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">buy or sell power</a> with our neighbor, a mighty handy safety net if our own plants ever fall short.]]
+a.message = [[text@f8e63de8 Good news, Mayor! #s@sc4mp_neighbor_power_mayor# of #s@sc4mp_neighbor_power_city# has strung #s@sc4mp_neighbor_power_networks# all the way to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our border</a>, and I've hooked it up on our end. That means we can <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">buy or sell power</a> with our neighbor, a mighty handy safety net if our own plants ever fall short.]]
 a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
 a.mood = advice_moods.GREAT_JOB
 
@@ -149,7 +169,7 @@ a.trigger = "1"
 a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
 a.frequency = 1
 a.title = [[text@46915970 #city# Taps Into Its Neighbor]]
-a.message = [[text@438dfd5f Mayor, #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has laid #s@sc4mp_neighbor_water_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our border</a>, and I've connected it to our pipes. Now we can <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">buy or sell water</a> with our neighbor. Let's just hope they keep their pumps clean!]]
+a.message = [[text@438dfd5f Mayor, #s@sc4mp_neighbor_water_mayor# of #s@sc4mp_neighbor_water_city# has laid #s@sc4mp_neighbor_water_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our border</a>, and I've connected it to our pipes. Now we can <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">buy or sell water</a> with our neighbor. Let's just hope they keep their pumps clean!]]
 a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
 a.mood = advice_moods.GREAT_JOB
 
@@ -161,8 +181,8 @@ a.event = sc4mp_events.NEIGHBOR_DEAL_ADDED
 a.trigger = "1"
 a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
 a.frequency = 1
-a.title = [[text@82057dc4 #s@sc4mp_neighbor_city# Strikes a Deal with #city#]]
-a.message = [[text@9f64844f Mayor, #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has signed on to #s@sc4mp_neighbor_deals_added#. A friendly handshake goes a long way! The terms are in the <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">neighbor deals</a>. Shall we accept?<p>
+a.title = [[text@82057dc4 #s@sc4mp_neighbor_deals_added_city# Strikes a Deal with #city#]]
+a.message = [[text@9f64844f Mayor, #s@sc4mp_neighbor_deals_added_mayor# of #s@sc4mp_neighbor_deals_added_city# has signed on to #s@sc4mp_neighbor_deals_added#. A friendly handshake goes a long way! The terms are in the <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">neighbor deals</a>. Shall we accept?<p>
 
 <a href="#link_id#game.retire_advice()">Accept</a>   &nbsp;&nbsp;&nbsp;&nbsp;     <a href="#link_id#game.sc4mp_decline_deals();game.retire_advice()">Decline</a>]]	-- laid out like the game's reward offers
 a.priority = tuning_constants.ADVICE_PRIORITY_URGENT	-- it asks the player to accept or decline, so it pops up on every difficulty
@@ -176,7 +196,7 @@ a.event = sc4mp_events.NEIGHBOR_DEAL_REMOVED
 a.trigger = "1"
 a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
 a.frequency = 1
-a.title = [[text@71639c73 #s@sc4mp_neighbor_city# Backs Out of the Deal]]
-a.message = [[text@df8162af Bad news, Mayor. #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has called off our deal to #s@sc4mp_neighbor_deals_removed#. Let's make sure we can cover the difference on our own, or look for a better offer in the <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">neighbor deals</a>.]]
+a.title = [[text@71639c73 #s@sc4mp_neighbor_deals_removed_city# Backs Out of the Deal]]
+a.message = [[text@df8162af Bad news, Mayor. #s@sc4mp_neighbor_deals_removed_mayor# of #s@sc4mp_neighbor_deals_removed_city# has called off our deal to #s@sc4mp_neighbor_deals_removed#. Let's make sure we can cover the difference on our own, or look for a better offer in the <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">neighbor deals</a>.]]
 a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
 a.mood = advice_moods.BAD_JOB

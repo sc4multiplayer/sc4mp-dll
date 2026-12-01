@@ -1432,8 +1432,8 @@ bool GuardDialog::ShowNeighborAdvice(const Bridge::NeighborAdvice& advice)
 	}
 
 	std::vector<std::pair<std::string, std::string>> globals;
-	globals.emplace_back("sc4mp_neighbor_mayor", advice.mayor);
-	globals.emplace_back("sc4mp_neighbor_city", advice.city);
+	globals.emplace_back("sc4mp_neighbor_" + advice.advisor + "_mayor", advice.mayor);
+	globals.emplace_back("sc4mp_neighbor_" + advice.advisor + "_city", advice.city);
 	globals.emplace_back("sc4mp_neighbor_" + advice.advisor + "_networks", advice.networks);
 
 	// The middle of the cell (the game's own subjects are in cells, not meters)
@@ -1714,8 +1714,8 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 		RegisterAdviceCommands();
 
 		std::vector<std::pair<std::string, std::string>> globals;
-		globals.emplace_back("sc4mp_neighbor_mayor", deals.mayor);
-		globals.emplace_back("sc4mp_neighbor_city", deals.city);
+		globals.emplace_back("sc4mp_neighbor_deals_added_mayor", deals.mayor);
+		globals.emplace_back("sc4mp_neighbor_deals_added_city", deals.city);
 		globals.emplace_back("sc4mp_neighbor_deals_added", deals.addedText);
 		bool shown = false;
 		advised = PushAdvice("deals added", kNeighborDealAddedEvent, globals, false, 0, 0, &shown) && advised;
@@ -1733,8 +1733,8 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 	if (!deals.removed.empty())
 	{
 		std::vector<std::pair<std::string, std::string>> globals;
-		globals.emplace_back("sc4mp_neighbor_mayor", deals.mayor);
-		globals.emplace_back("sc4mp_neighbor_city", deals.city);
+		globals.emplace_back("sc4mp_neighbor_deals_removed_mayor", deals.mayor);
+		globals.emplace_back("sc4mp_neighbor_deals_removed_city", deals.city);
 		globals.emplace_back("sc4mp_neighbor_deals_removed", deals.removedText);
 		advised = PushAdvice("deals removed", kNeighborDealRemovedEvent, globals, false, 0, 0) && advised;
 	}
