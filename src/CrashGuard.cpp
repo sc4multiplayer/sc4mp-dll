@@ -70,6 +70,28 @@ void CrashGuard::Install()
 	sPreviousFilter = SetUnhandledExceptionFilter(WriteCrashDump);
 }
 
+// Decides which faults CallRaw catches. Only the faults a mistake in the game's code (or in how we call it) causes are caught: a
+// bad pointer, a divide by zero, a bad instruction, or memory that couldn't be read. Skipping that one job is safe enough then.
+// Everything else is passed on, as if there were no guard:
+// - A stack overflow leaves the thread without the spare stack Windows uses to report the next one, so carrying on could end in
+//   a crash that leaves no trace at all.
+// - C++ exceptions and others belong to whoever threw them, and may be handled further up.
+// Passed on, a fault that nobody handles reaches the crash dump writer (see Install), so it can still be found and fixed.
+static int GuardFilter(DWORD code)
+{
+	switch (code)
+	{
+	case EXCEPTION_ACCESS_VIOLATION:
+	case EXCEPTION_INT_DIVIDE_BY_ZERO:
+	case EXCEPTION_ILLEGAL_INSTRUCTION:
+	case EXCEPTION_IN_PAGE_ERROR:
+	case EXCEPTION_ARRAY_BOUNDS_EXCEEDED:
+	case EXCEPTION_DATATYPE_MISALIGNMENT:
+		return EXCEPTION_EXECUTE_HANDLER;
+	}
+	return EXCEPTION_CONTINUE_SEARCH;
+}
+
 bool CrashGuard::CallRaw(void (*function)(void*), void* context, uint32_t& code)
 {
 	__try
@@ -77,7 +99,7 @@ bool CrashGuard::CallRaw(void (*function)(void*), void* context, uint32_t& code)
 		function(context);
 		return true;
 	}
-	__except (EXCEPTION_EXECUTE_HANDLER)
+	__except (GuardFilter(GetExceptionCode()))
 	{
 		code = GetExceptionCode();
 		return false;
