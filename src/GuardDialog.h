@@ -18,12 +18,37 @@ class cIGZWin;
 class cISC4City;
 class cISC4NeighborDeal;
 
-// A warning shown when the player opens a city that belongs to another mayor, so they know before playing that their
-// saves won't be kept. The launcher decides (it knows who owns each tile) and sends a `guard` message after `city_loaded`.
-// "Back to region" exits to the region view without saving, and "Look around" closes the warning.
+// Everything SC4MP does inside the open city on the launcher's behalf. It started as the "belongs to another mayor" warning and
+// grew to hold the other jobs that need the game's windows or the open city. Its jobs, and why each one exists:
 //
-// The window is made by the game from the UI script in ui/GuardDialog.ui, like the chat panel.
-// Only the Post functions may be called from another thread: what they post is handled on the next frame (OnTick), on the game thread.
+// - Claimed city warning: tells the player, before they play, that the city belongs to another mayor and their saves won't be
+//   kept. The launcher decides, since it knows who owns each tile. "Back to region" leaves without saving; "Look around" closes it.
+// - Claim prompt: asks the player whether to claim a city whose last mayor's claim ran out, so nobody takes a city by accident.
+// - Takeover: puts the player's name on a city they are taking over, so the region view and the server show the new mayor.
+// - Launcher alerts: shows the launcher's messages (eg. a save the server refused) in game, one at a time, so the player sees
+//   them without switching to the launcher.
+// - Neighbour sync, so the open city sees what other mayors changed next door without being closed and opened again:
+//   - Reloading neighbours: reads a neighbour's new savegame into the region, so the game knows its new buildings and connections.
+//   - Building connections: builds the open city's side of the roads, rail, pipes and power lines a neighbour brought to the border.
+//   - Removing connections: removes the open city's side of the ones a neighbour took away.
+//   - Adding and cancelling deals: copies the deals a neighbour made with the open city, and cancels the ones it cancelled.
+//   - Advisor advice and Decline: the game's advisors tell the player what changed, like the game's own advice. The Decline link
+//     cancels the deals the latest advice was about, so the player stays in control of their budget.
+//   - Synced: tells the launcher once the game has everything that came with the server's copy of the city, so the server
+//     doesn't throw away changes the game never got.
+// - Autosave and its notice: saves the city every few minutes while it's the player's, so their work reaches the server even if
+//   they forget to save. A notice is shown first, because the game freezes for a moment while it saves. It waits while one of
+//   the game's dialogs is open or a disaster is going on, because the game can't save then.
+// - Region refresh notice: shows how far the launcher's region refresh is, inside the game, so the player knows why it's busy.
+// - Guarded calls: each job above that calls into the game's own code runs in a guard, so a fault there skips that one job and
+//   tells the player, instead of crashing the game.
+//
+// The windows are made by the game from the UI scripts in ui/ (GuardDialog.ui, AlertDialog.ui, ClaimDialog.ui, AutosaveDialog.ui,
+// RefreshDialog.ui), like the chat panel.
+//
+// Threads: the Post functions may be called from any thread (the launcher's messages arrive on the bridge thread). They only
+// store what they're given. Everything else runs on the game thread, mostly in OnTick on the next frame, because the game's
+// windows and the city must only be touched from there.
 class GuardDialog final : public cRZBaseSystemService, private cIGZWinProc
 {
 public:
@@ -33,7 +58,8 @@ public:
 
 	GuardDialog();
 
-	// Starts updating every frame. `getParent` returns the city view's window, which the warning is shown in.
+	// Starts updating every frame. `getParent` returns the window the dialogs and notices are shown in: the city view while a
+	// city is shown, or the region screen otherwise (eg. for an alert that comes after leaving the city).
 	void Start(ParentFunction getParent);
 	void Stop();
 
@@ -52,31 +78,32 @@ public:
 	// Asks the player whether to claim the city saved at `path`, if it's still the open city by then (see `Warning`). Safe to call from any thread.
 	void PostClaimPrompt(const std::string& path, const std::string& title, const std::string& text, int32_t minutes);
 
-	// Sets the mayor name of the city saved at `path` to `mayor` on the next frame, if it's still the open city, when the
-	// launcher says the player is taking it over. It isn't saved here: the game writes it with the player's next save.
+	// Used when the launcher says the player is taking over the city saved at `path`. On the next frame, if it's still the open
+	// city, its mayor name is set to `mayor`. It isn't saved here: the game writes it with the player's next save.
 	// Safe to call from any thread.
 	void PostTakeover(const std::string& path, const std::string& mayor);
 
-	// Builds the open city's end of the connections its neighbour at tile `x`, `z` has to it, on the next frame, if the city
-	// saved at `path` is still the open one, when the launcher says that neighbour's savegame changed with new connections to
-	// it. Then the advisor in `advice` tells the player, or, without one, a notice does. Safe to call from any thread.
+	// Used when the launcher says the savegame of the neighbour at tile `x`, `z` changed and has new connections to the open city.
+	// On the next frame, if the city saved at `path` is still the open one, the open city's side of those connections is built.
+	// Then the advisor in `advice` tells the player. Without an advisor, a notice does. Safe to call from any thread.
 	void PostNeighborConnections(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborAdvice& advice);
 
-	// Adds the deals the open city's neighbour at tile `x`, `z` made with it, and cancels those it cancelled, on the next frame, if the
-	// city saved at `path` is still the open one. Then the utilities advisor tells the player. Safe to call from any thread.
+	// Used when the neighbour at tile `x`, `z` made new deals with the open city or cancelled some. On the next frame, if the city
+	// saved at `path` is still the open one, the new deals are added and the cancelled ones are cancelled here too. Then the
+	// utilities advisor tells the player. Safe to call from any thread.
 	void PostNeighborDeals(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborDeals& deals);
 
-	// Reloads the city at tile `x`, `z` from its savegame on the next frame, if the city saved at `path` is still the open one, when the
-	// launcher replaced it, so the open city sees what changed there (eg. power to spare for a deal) without being loaded again. Safe to
-	// call from any thread.
+	// Used when the launcher replaced the savegame of the city at tile `x`, `z`. On the next frame, if the city saved at `path` is
+	// still the open one, that city is read again from its savegame. This lets the open city see what changed there (eg. power to
+	// spare for a deal) without being loaded again. Safe to call from any thread.
 	void PostNeighborSaved(const std::string& path, int32_t x, int32_t z);
 
-	// Calls the synced handler with `hashcode` on the next frame, after what was posted before it (eg. a neighbour's connections and
-	// deals), so the launcher knows whether the game had them when it next saves. Safe to call from any thread.
+	// Calls the synced handler with `hashcode` on the next frame. It runs after everything posted before it (eg. a neighbour's
+	// connections and deals), so the launcher learns whether the game really got them before it next saves. Safe to call from any thread.
 	void PostSynced(const std::string& hashcode);
 
-	// Removes the open city's end of connections its neighbour at tile `x`, `z` removed, on the next frame, if the city saved at `path`
-	// is still the open one. Safe to call from any thread.
+	// Used when the neighbour at tile `x`, `z` removed connections to the open city. On the next frame, if the city saved at `path`
+	// is still the open one, the open city's side of them is removed too. Safe to call from any thread.
 	void PostNeighborConnectionsRemoved(const std::string& path, int32_t x, int32_t z, const std::vector<Bridge::Connection>& connections);
 
 	// Cancels the deals the last new deal advice was about (its Decline link). Called on the game thread.
@@ -87,12 +114,13 @@ public:
 	template <typename Function>
 	bool GuardedCall(const char* what, Function& function);
 
-	// Saves the city saved at `path` every `minutes` minutes (0 for never), while it's the open city, and on the next frame
-	// with `now`, without the game's save notice, when the launcher says it's the player's. Safe to call from any thread.
+	// Used when the launcher says the city saved at `path` is the player's. While it's the open city, it's saved every `minutes`
+	// minutes (0 for never). With `now`, it's also saved on the next frame. Our own notice is shown instead of the game's.
+	// Safe to call from any thread.
 	void PostAutosave(const std::string& path, int32_t minutes, bool now);
 
-	// Shows the warning right away if the city saved at `path`, which just opened, is in the launcher's list, so it
-	// comes before the game's own prompts (eg. to reconcile the edges). Called on the game thread.
+	// Called when the city saved at `path` has just opened. If it's in the launcher's list of other mayors' cities, the warning
+	// is shown right away, so it comes before the game's own prompts (eg. to reconcile the edges). Called on the game thread.
 	void CityOpened(const std::string& path);
 
 	// Called on the game thread when the game starts saving the open city
@@ -104,12 +132,13 @@ public:
 	// Removes the autosave notice, eg. when the city closes. On the game thread.
 	void HideAutosaveNotice();
 
-	// Shows how far the launcher's region refresh is (`text`, and `percent` from 0 to 100 for the bar, or -1 for none) in a notice
-	// like the launcher's refresh window, in the game instead of over it. An empty `text` removes it. Safe to call from any thread.
+	// Shows how far the launcher's region refresh is, in a notice like the launcher's refresh window but inside the game. `text`
+	// is the message and `percent` fills the bar (0 to 100, or -1 for no bar). An empty `text` removes it. Safe to call from any thread.
 	void PostRefresh(const std::string& text, int32_t percent);
 
-	// Removes the refresh notice, eg. when the city or region it's shown in closes, since the game frees that view's window and the
-	// notice must not be left attached to it. The next word from the launcher shows it again in the view open then. On the game thread.
+	// Removes the refresh notice, eg. when the city or region it's shown in closes. The game frees that view's window then, and the
+	// notice must not be left attached to it. The next word from the launcher shows it again in whichever view is open.
+	// On the game thread.
 	void HideRefreshNotice();
 
 	// Shows one of the launcher's alerts (eg. "Save push failed! City already claimed.") in a dialog like the warning's,
