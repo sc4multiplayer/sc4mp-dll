@@ -1654,7 +1654,6 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 			{
 				return;
 			}
-			Log::Line("Adjacent city at " + std::to_string(neighborX) + ", " + std::to_string(neighborZ));
 			if (neighborX != pending.x || neighborZ != pending.z)
 			{
 				return;
@@ -1679,7 +1678,6 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 				pDeal->GetRegionCellOnCitySideOfConnection(cityX, cityZ);
 				pDeal->GetRegionCellOnOtherSideOfConnection(otherX, otherZ);
 				int32_t type = pDeal->GetType();
-				Log::Line("Neighbour's deal " + std::to_string(type) + " from " + std::to_string(cityX) + ", " + std::to_string(cityZ) + " to " + std::to_string(otherX) + ", " + std::to_string(otherZ));
 				bool wanted = std::find(deals.added.begin(), deals.added.end(), type) != deals.added.end();
 				bool known = std::find(existing.begin(), existing.end(), type) != existing.end();
 
@@ -1715,28 +1713,6 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 	}
 
 	CancelDuplicateDeals();
-
-	// All the open city's deals, to tell from the log how any deal came to be there twice
-	cISC4NeighborsSimulator* pDealsSimulator = reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());
-	if (pDealsSimulator)
-	{
-		SC4List<cISC4NeighborDeal*> allDeals;
-		pDealsSimulator->FindDealsAll(allDeals);
-		allDeals.ForEach([&](cISC4NeighborDeal*& pDeal)
-		{
-			if (!pDeal)
-			{
-				return;
-			}
-			int32_t cityX = 0;
-			int32_t cityZ = 0;
-			int32_t otherX = 0;
-			int32_t otherZ = 0;
-			pDeal->GetRegionCellOnCitySideOfConnection(cityX, cityZ);
-			pDeal->GetRegionCellOnOtherSideOfConnection(otherX, otherZ);
-			Log::Line("The open city's deal " + std::to_string(pDeal->GetType()) + " from " + std::to_string(cityX) + ", " + std::to_string(cityZ) + " to " + std::to_string(otherX) + ", " + std::to_string(otherZ) + ", flags " + std::to_string(pDeal->GetFlags()));
-		});
-	}
 
 	bool advised = true;
 	if (!deals.added.empty())
