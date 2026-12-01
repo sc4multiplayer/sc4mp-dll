@@ -560,6 +560,7 @@ void GuardDialog::ShowRefreshNotice(const std::string& text, int32_t percent)
 {
 	refreshUpdated = GetTickCount64();
 
+	bool created = false;
 	if (!pRefreshWin)
 	{
 		cIGZWin* pNewParent = nullptr;
@@ -588,14 +589,7 @@ void GuardDialog::ShowRefreshNotice(const std::string& text, int32_t percent)
 		pRefreshParent->AddRef();
 		pRefreshWin = pNewWin;
 		pRefreshParent->ChildAdd(pRefreshWin);
-
-		// In the middle of the view, like the launcher's refresh window. The pinned gzcom-dll's GZWinMoveTo moves by an offset (see GZWinInterfaces.h).
-		int32_t dx = (pRefreshParent->GetW() - pRefreshWin->GetW()) / 2 - pRefreshWin->GetL();
-		int32_t dy = (pRefreshParent->GetH() - pRefreshWin->GetH()) / 2 - pRefreshWin->GetT();
-		pRefreshWin->GZWinMoveTo(dx, dy);
-		pRefreshWin->PullToFront();
-		pRefreshWin->ShowWindow();
-		Log::Line("Showing the refresh notice");
+		created = true;
 	}
 
 	cRZAutoRefCount<cIGZWinText> pText;
@@ -623,7 +617,17 @@ void GuardDialog::ShowRefreshNotice(const std::string& text, int32_t percent)
 		}
 	}
 
-	// The view under it too, since the first frame after it's put in can leave the bar drawn where it was before it was moved
+	// Moved to the middle of the view (like the launcher's refresh window) only once the bar has its width, since changing the bar's
+	// width after the move drew it where it was before the move. The pinned gzcom-dll's GZWinMoveTo moves by an offset (see GZWinInterfaces.h).
+	if (created)
+	{
+		int32_t dx = (pRefreshParent->GetW() - pRefreshWin->GetW()) / 2 - pRefreshWin->GetL();
+		int32_t dy = (pRefreshParent->GetH() - pRefreshWin->GetH()) / 2 - pRefreshWin->GetT();
+		pRefreshWin->GZWinMoveTo(dx, dy);
+		pRefreshWin->PullToFront();
+		pRefreshWin->ShowWindow();
+		Log::Line("Showing the refresh notice");
+	}
 	pRefreshWin->InvalidateSelfAndParents();
 }
 
