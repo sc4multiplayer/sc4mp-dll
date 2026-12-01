@@ -237,6 +237,7 @@ public:
 		case kSC4MessagePreCityShutdown:
 			guard.Detach();
 			guard.HideAutosaveNotice();
+			guard.HideRefreshNotice();
 			chat.Detach();
 			SendCityEvent("city_exited", "Exiting city");
 			break;
@@ -245,6 +246,7 @@ public:
 			chat.Attach(GetSC4AppChild(kGZWin_SC4WinRegionScreen), true);
 			break;
 		case kSC4MessagePreRegionShutdown:
+			guard.HideRefreshNotice();	// it's in the region view, which the game is about to free
 			chat.Detach();
 			break;
 		case kGZMessageCheatIssued:

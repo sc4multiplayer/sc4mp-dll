@@ -108,6 +108,10 @@ public:
 	// like the launcher's refresh window, in the game instead of over it. An empty `text` removes it. Safe to call from any thread.
 	void PostRefresh(const std::string& text, int32_t percent);
 
+	// Removes the refresh notice, eg. when the city or region it's shown in closes, since the game frees that view's window and the
+	// notice must not be left attached to it. The next word from the launcher shows it again in the view open then. On the game thread.
+	void HideRefreshNotice();
+
 	// Shows one of the launcher's alerts (eg. "Save push failed! City already claimed.") in a dialog like the warning's,
 	// one at a time. Safe to call from any thread.
 	void PostAlert(const std::string& title, const std::string& text);
@@ -169,7 +173,6 @@ private:
 	void Autosave();
 	void ShowAutosaveNotice();
 	void ShowRefreshNotice(const std::string& text, int32_t percent);
-	void HideRefreshNotice();
 	void Close();
 	bool Click(uint32_t buttonID);
 	void StartDragging(int32_t x, int32_t y);

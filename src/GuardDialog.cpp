@@ -164,7 +164,13 @@ bool GuardDialog::GuardedCall(const char* what, Function& function)
 	{
 		return true;
 	}
-	PostAlert("SC4MP", std::string("Something went wrong while ") + what + ", so SC4MP skipped it. Your city is fine, but please send SC4MP.log (next to the SC4MP DLL) to the SC4MP team.");
+	// The game's code stopped halfway, so the city may be left half-changed (eg. a deal half added). Saving it could keep that for
+	// good and send it to the server, so the autosave is off for this city, and the player is told how to be safe.
+	autosavePath.clear();
+	autosaveNow = false;
+	PostAlert("SC4MP", std::string("Something went wrong while ") + what + ", so SC4MP skipped it.\n\n"
+		"To be safe, SC4MP won't autosave this city. Go back to the region without saving, then open the city again.\n\n"
+		"Please send SC4MP.log (next to the SC4MP DLL) to the SC4MP team.");
 	return false;
 }
 
@@ -676,6 +682,7 @@ void GuardDialog::CityOpened(const std::string& path)
 	autosaveSaveAt = 0;
 	autosaveSaving = false;
 	autosaveRequestedAt = 0;
+	autosaveNow = false;	// eg. "Claim it" was clicked in the last city, which closed before it was saved
 	HideAutosaveNotice();
 	warnedPath.clear();
 	renamedPath.clear();
@@ -1006,7 +1013,7 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	if (warning)
 	{
 		// The player may have left the city (or opened another) before the launcher answered
-		if (IsSameSavegame(warning->path, warnedPath))
+		if (!warning->claimPrompt && IsSameSavegame(warning->path, warnedPath))
 		{
 			Log::Line("Ignored the launcher's claimed city warning, since the city was already warned about when it opened");
 		}
@@ -1501,8 +1508,16 @@ void GuardDialog::BuildNeighborConnections(const std::string& path, const std::v
 		return;	// SC4 builds all of them when the city is established
 	}
 
-	// Connections the city was loaded with are already built, so only the advisors tell the player
-	bool loaded = !advices.empty() && advices.front().loaded;
+	// Connections the city was loaded with are already built, so only the advisors tell the player. Only if they all are: new ones
+	// from another neighbour can come in the same frame, and theirs still need building.
+	bool loaded = !advices.empty();
+	for (const Bridge::NeighborAdvice& advice : advices)
+	{
+		if (!advice.loaded)
+		{
+			loaded = false;
+		}
+	}
 	if (!loaded)
 	{
 		for (const std::pair<int32_t, int32_t>& tile : tiles)
@@ -1728,6 +1743,15 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 	}
 
 	const Bridge::NeighborDeals& deals = pending.deals;
+
+	// The deals this adds, which the advice's Decline link may cancel. Ones the city was loaded with came with it, so they're the
+	// neighbour's new deals as they are.
+	std::vector<int32_t> addedTypes;
+	if (deals.loaded)
+	{
+		addedTypes = deals.added;
+	}
+
 	if (!deals.loaded)
 	{
 		cISC4NeighborsSimulator* pSimulator = reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());	// declared as intptr_t in the pinned gzcom-dll
@@ -1830,6 +1854,7 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 					ShiftDealDates(pCity, pDeal);
 					pSimulator->AddDeal(pDeal);
 					existing.push_back(type);
+					addedTypes.push_back(type);
 					added++;
 				}
 				pDeal->Release();
@@ -1861,7 +1886,7 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 			declinableDealsX = pending.x;
 			declinableDealsSize = deals.neighborSize;
 			declinableDealsZ = pending.z;
-			declinableDeals = deals.added;
+			declinableDeals = addedTypes;	// not the ones the city already had (eg. its mayor made the same deal), which Decline must not cancel
 		}
 	}
 	if (!deals.removed.empty())
@@ -1997,6 +2022,10 @@ void GuardDialog::DeclineNeighborDeals()
 			int32_t otherX = 0;
 			int32_t otherZ = 0;
 			pDeal->GetRegionCellOnOtherSideOfConnection(otherX, otherZ);
+			if (pDeal->CheckFlagsOr(kDealEndedFlags))
+			{
+				return;	// already over
+			}
 			if (IsInCity(otherX, otherZ, declinableDealsX, declinableDealsZ, declinableDealsSize) && std::find(declinableDeals.begin(), declinableDeals.end(), pDeal->GetType()) != declinableDeals.end())
 			{
 				pDeal->Cancel();
