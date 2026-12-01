@@ -1,5 +1,6 @@
 # Lets Claude answer on GitHub. The same file is in every SC4MP repository.
-# - "claude": anyone with write access can mention @claude in an issue, a pull request, a review or a review comment.
+# Only org members (owners and members) can start Claude, whatever their access to the repository.
+# - "claude": an org member can mention @claude in an issue, a pull request, a review or a review comment.
 # - "review": when an org member reviews a pull request Claude made, Claude answers without being mentioned, so a review of
 #   Claude's work is enough to get the changes made. Claude's pull requests are told apart by the "Generated with Claude Code"
 #   line that ends their description, since they're opened with the owner's account.
@@ -19,12 +20,12 @@ on:
 
 jobs:
   claude:
-    # Only when @claude is mentioned, so other comments don't start a runner
+    # Only when an org member mentions @claude, so other comments (and people outside the org) don't start a runner
     if: |
-      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude')) ||
-      (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude')) ||
-      (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@claude')) ||
-      (github.event_name == 'issues' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude')))
+      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude') && contains(fromJSON('["OWNER", "MEMBER"]'), github.event.comment.author_association)) ||
+      (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@claude') && contains(fromJSON('["OWNER", "MEMBER"]'), github.event.comment.author_association)) ||
+      (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@claude') && contains(fromJSON('["OWNER", "MEMBER"]'), github.event.review.author_association)) ||
+      (github.event_name == 'issues' && (contains(github.event.issue.body, '@claude') || contains(github.event.issue.title, '@claude')) && contains(fromJSON('["OWNER", "MEMBER"]'), github.event.issue.author_association))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
