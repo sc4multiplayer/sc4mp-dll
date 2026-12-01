@@ -104,6 +104,10 @@ public:
 	// Removes the autosave notice, eg. when the city closes. On the game thread.
 	void HideAutosaveNotice();
 
+	// Shows how far the launcher's region refresh is (`text`, and `percent` from 0 to 100 for the bar, or -1 for none) in a notice
+	// like the launcher's refresh window, in the game instead of over it. An empty `text` removes it. Safe to call from any thread.
+	void PostRefresh(const std::string& text, int32_t percent);
+
 	// Shows one of the launcher's alerts (eg. "Save push failed! City already claimed.") in a dialog like the warning's,
 	// one at a time. Safe to call from any thread.
 	void PostAlert(const std::string& title, const std::string& text);
@@ -164,6 +168,8 @@ private:
 	void RegisterAdviceCommands();
 	void Autosave();
 	void ShowAutosaveNotice();
+	void ShowRefreshNotice(const std::string& text, int32_t percent);
+	void HideRefreshNotice();
 	void Close();
 	bool Click(uint32_t buttonID);
 	void StartDragging(int32_t x, int32_t y);
@@ -236,6 +242,11 @@ private:
 	cIGZWin* pAutosaveParent = nullptr;
 	ULONGLONG autosaveNoticeShown = 0;
 	ULONGLONG autosaveNoticeHideAt = 0;
+
+	std::optional<std::pair<std::string, int32_t>> postedRefresh;	// what the launcher said about its region refresh, until the next frame
+	cIGZWin* pRefreshWin = nullptr;	// the refresh notice, while it's shown
+	cIGZWin* pRefreshParent = nullptr;
+	ULONGLONG refreshUpdated = 0;	// when the launcher last said how far the refresh is
 
 	std::string renamedPath;	// the open city's savegame, if its mayor name was set, so it's set once per open
 

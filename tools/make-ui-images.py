@@ -40,6 +40,8 @@ HINT_SIZE = (84, 18)
 STATUS_SIZE = 14
 TITLE_BUTTON_SIZE = (22, 20)	# like the game's
 AUTOSAVE_SIZE = (168, 38)	# must match ui/AutosaveDialog.ui
+REFRESH_SIZE = (320, 58)	# must match ui/RefreshDialog.ui
+REFRESH_BAR = (16, 34, 304, 42)	# the progress bar's area in ui/RefreshDialog.ui, whose track is drawn on the plate
 
 STATES = ("disabled", "normal", "pressed", "hover")
 
@@ -166,11 +168,11 @@ def draw_hint():
 	return finish(image)
 
 
-def draw_autosave_notice():
+def draw_autosave_notice(size=AUTOSAVE_SIZE):
 	"""Draws the background of the autosave notice: a small flat steel plate like the game's panels, with a soft shadow,
-	which the "Autosaving..." text is on."""
+	which the "Autosaving..." text is on. The refresh notice's is the same at its `size`."""
 
-	width, height = AUTOSAVE_SIZE
+	width, height = size
 	image = Image.new("RGBA", (width * SCALE, height * SCALE))
 
 	shadow = Image.new("RGBA", image.size)
@@ -184,6 +186,23 @@ def draw_autosave_notice():
 	image.alpha_composite(plate)
 	ImageDraw.Draw(image).rounded_rectangle(scaled(0, 0, width - 3, height - 4), 6 * SCALE, outline=OUTLINE + (255,), width=SCALE)
 	return finish(image)
+
+
+def draw_refresh_notice():
+	"""Draws the background of the region refresh notice: the autosave notice's plate, bigger, with an inset track under the
+	progress bar, so the part still to come shows like in the launcher's refresh window."""
+
+	image = draw_autosave_notice(REFRESH_SIZE)
+	left, top, right, bottom = REFRESH_BAR
+	ImageDraw.Draw(image).rectangle((left - 1, top - 1, right, bottom), fill=INSET + (255,), outline=OUTLINE + (255,))
+	return image
+
+
+def draw_refresh_bar():
+	"""Draws the region refresh notice's progress bar, a flat blue strip whose width the DLL sets to how far the refresh is."""
+
+	left, top, right, bottom = REFRESH_BAR
+	return Image.new("RGBA", (right - left, bottom - top), BLUE + (255,))
 
 
 def draw_title_button(draw_icon):
@@ -269,6 +288,8 @@ def make_images():
 		"chat-hint.png": draw_hint(),
 		"status-tip.png": draw_status_tip(),
 		"autosave-notice.png": draw_autosave_notice(),
+		"refresh-notice.png": draw_refresh_notice(),
+		"refresh-bar.png": draw_refresh_bar(),
 		"status-saved.png": draw_status(GREEN, "check"),
 		"status-saving.png": draw_status(BLUE, "hourglass"),
 		"status-failed.png": draw_status(RED, "cross"),

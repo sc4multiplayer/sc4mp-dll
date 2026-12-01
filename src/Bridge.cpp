@@ -116,6 +116,11 @@ void Bridge::SetProgressHandler(ProgressHandler handler)
 	progressHandler = std::move(handler);
 }
 
+void Bridge::SetRefreshHandler(RefreshHandler handler)
+{
+	refreshHandler = std::move(handler);
+}
+
 void Bridge::SetGuardHandler(GuardHandler handler)
 {
 	guardHandler = std::move(handler);
@@ -440,6 +445,14 @@ void Bridge::HandleLine(const std::string& line)
 		if (progressHandler)
 		{
 			progressHandler(text);
+		}
+	}
+	else if (type == "refresh")
+	{
+		// How far the launcher's region refresh is, shown in a notice in the game until it's cleared. Not logged, since it comes often.
+		if (refreshHandler)
+		{
+			refreshHandler(text, std::atoi(message["percent"].c_str()));
 		}
 	}
 	else if (type == "server")
