@@ -713,6 +713,8 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 		newAutosaveNow = postedAutosaveNow;
 	}
 
+	reloadedNeighbors.clear();
+
 	// Each in a guard, so a fault in the game's code for one of them skips it instead of crashing the game
 	if (!newTakeoverPath.empty())
 	{
@@ -1913,9 +1915,17 @@ void GuardDialog::ShiftDealDates(cISC4City* pCity, cISC4NeighborDeal* pDeal)
 }
 
 // Reloads the open city's neighbour at tile `x`, `z` from its savegame, which the launcher replaced. Returns false if the region has no
-// city there (eg. it was founded after the region was loaded).
+// city there (eg. it was founded after the region was loaded). Once per frame: its new connections, its deals and its savegame may all
+// come in the same frame, and each would reload it again, so the others get the first one's result.
 bool GuardDialog::ReloadNeighbor(int32_t x, int32_t z)
 {
+	std::map<std::pair<int32_t, int32_t>, bool>::iterator reloaded = reloadedNeighbors.find(std::make_pair(x, z));
+	if (reloaded != reloadedNeighbors.end())
+	{
+		return reloaded->second;
+	}
+	reloadedNeighbors[std::make_pair(x, z)] = false;	// until it's reloaded, also if reloading it faults
+
 	cISC4AppPtr pApp;
 	cISC4Region* pRegion = pApp->GetRegion();
 	if (!pRegion)
@@ -1972,6 +1982,7 @@ bool GuardDialog::ReloadNeighbor(int32_t x, int32_t z)
 		return false;
 	}
 	Log::Line("Reloaded the neighbour at " + std::to_string(x) + ", " + std::to_string(z));
+	reloadedNeighbors[std::make_pair(x, z)] = true;
 	return true;
 }
 
