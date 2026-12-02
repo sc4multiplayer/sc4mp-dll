@@ -31,3 +31,11 @@ These come from the project's owner (kegsmr). Follow them in every change, comme
 - **Bug fixes go to main.** A long-running feature branch gets main merged into it; don't open separate bug-fix PRs against a feature branch.
 - **Show that it works:** say how the change was tested, with test output, and screenshots for anything visible.
 - **Never put passwords, tokens or other secrets** in code, logs, comments or PRs.
+- **Keep it simple.** Pick the simplest solution that works. Don't add options, settings, layers or helpers the task doesn't need.
+- **Keep bug fixes minimal.** Fix the cause with the smallest change. Don't refactor or tidy unrelated code in the same change.
+- **Check how the old code handled it first.** Read the git history and the existing code for the same problem before writing new code,
+  and keep the old behaviour unless the task says to change it.
+- **Share code, don't copy it.** If the code you need already exists, call it. If two places need the same code, put it in one place.
+- **Follow the existing conventions** for naming, file layout, error handling, logging and UI. Look at similar code nearby and match it.
+- **Keep logs and comments short.** One short line is better than a paragraph. Log only what helps someone find a problem.
+- **Test visible changes on Windows** and show screenshots in the PR. If you can't run it on Windows, say so plainly.
