@@ -86,9 +86,11 @@ static constexpr ULONGLONG kAutosaveStartWait = 3000;	// milliseconds the game h
 
 static constexpr uint32_t kRefreshInstance = 0x5D2C7E47;	// ui/RefreshDialog.ui: the notice shown while the launcher refreshes the regions
 static constexpr uint32_t kRefreshID = 0x7B3E9AE5;
+static constexpr uint32_t kRefreshPlateID = 0x7B3E9AE9;	// the plate in the middle, with the text and the bar
 static constexpr uint32_t kRefreshTextID = 0x7B3E9AE7;
 static constexpr uint32_t kRefreshBarID = 0x7B3E9AE8;
 static constexpr int32_t kRefreshBarWidth = 288;	// the bar's width in ui/RefreshDialog.ui, when the refresh is done
+static constexpr int32_t kRefreshBarMinimumWidth = 4;	// its image's width: the game draws the image wrong in a bar narrower than it
 static constexpr ULONGLONG kRefreshNoticeMaximum = 300000;	// milliseconds the notice stays up without word from the launcher, in case it never says the refresh is over
 
 // --- Advisor advice ---
@@ -637,42 +639,67 @@ void GuardDialog::ShowRefreshNotice(const std::string& text, int32_t percent)
 		pRefreshParent = pNewParent;
 		pRefreshParent->AddRef();
 		pRefreshWin = pNewWin;
+
+		// The notice covers the whole view and its window proc (this) keeps the mouse, so nothing else can be clicked while the
+		// regions refresh: a click on the region could open a city that's about to be replaced.
+		pRefreshWin->SetW(pRefreshParent->GetW());
+		pRefreshWin->SetH(pRefreshParent->GetH());
+		cRZAutoRefCount<cIGZWinGen> pWinGen;
+		if (pRefreshWin->QueryInterface(kGZIID_cIGZWinGen, pWinGen.AsPPVoid()))
+		{
+			pWinGen->SetWinProc(this);
+		}
+
+		// The plate goes in the middle, like the launcher's refresh window. It's moved before the notice is added to the view, so
+		// its parts are laid out there from the start: moved after, the bar was drawn for a moment where it was before the move.
+		// The pinned gzcom-dll's GZWinMoveTo moves by an offset (see GZWinInterfaces.h).
+		cRZAutoRefCount<cIGZWin> pPlate;
+		if (pRefreshWin->GetChildAs(kRefreshPlateID, GZIID_cIGZWin, pPlate.AsPPVoid()))
+		{
+			int32_t dx = (pRefreshWin->GetW() - pPlate->GetW()) / 2 - pPlate->GetL();
+			int32_t dy = (pRefreshWin->GetH() - pPlate->GetH()) / 2 - pPlate->GetT();
+			pPlate->GZWinMoveTo(dx, dy);
+		}
+
 		pRefreshParent->ChildAdd(pRefreshWin);
 		created = true;
 	}
 
+	cRZAutoRefCount<cIGZWin> pPlate;
+	if (!pRefreshWin->GetChildAs(kRefreshPlateID, GZIID_cIGZWin, pPlate.AsPPVoid()))
+	{
+		return;	// an old sc4mp-dll-ui.dat, without the plate
+	}
+
 	cRZAutoRefCount<cIGZWinText> pText;
-	if (pRefreshWin->GetChildAs(kRefreshTextID, kGZIID_cIGZWinText, pText.AsPPVoid()))
+	if (pPlate->GetChildAs(kRefreshTextID, kGZIID_cIGZWinText, pText.AsPPVoid()))
 	{
 		pText->SetCaption(cRZBaseString(text));
 	}
 
-	// No bar while the launcher can't tell how far it is (eg. before it knows how much there is to download)
-	cRZAutoRefCount<cIGZWin> pBar;
-	if (pRefreshWin->GetChildAs(kRefreshBarID, GZIID_cIGZWin, pBar.AsPPVoid()))
+	// The bar's width follows how far the refresh is, and it has no width while the launcher can't tell yet (eg. before it knows how much
+	// there is to download). It's never hidden and shown again, since the game drew it for a moment in the wrong place when it was shown.
+	int32_t barWidth = 0;
+	if (percent > 0)
 	{
-		if (percent < 0)
+		if (percent > 100)
 		{
-			pBar->HideWindow();
+			percent = 100;
 		}
-		else
+		barWidth = kRefreshBarWidth * percent / 100;
+		if (barWidth < kRefreshBarMinimumWidth)
 		{
-			if (percent > 100)
-			{
-				percent = 100;
-			}
-			pBar->SetW(kRefreshBarWidth * percent / 100);
-			pBar->ShowWindow();
+			barWidth = 0;	// too little to show yet
 		}
 	}
+	cRZAutoRefCount<cIGZWin> pBar;
+	if (pPlate->GetChildAs(kRefreshBarID, GZIID_cIGZWin, pBar.AsPPVoid()))
+	{
+		pBar->SetW(barWidth);
+	}
 
-	// Moved to the middle of the view (like the launcher's refresh window) only once the bar has its width, since changing the bar's
-	// width after the move drew it where it was before the move. The pinned gzcom-dll's GZWinMoveTo moves by an offset (see GZWinInterfaces.h).
 	if (created)
 	{
-		int32_t dx = (pRefreshParent->GetW() - pRefreshWin->GetW()) / 2 - pRefreshWin->GetL();
-		int32_t dy = (pRefreshParent->GetH() - pRefreshWin->GetH()) / 2 - pRefreshWin->GetT();
-		pRefreshWin->GZWinMoveTo(dx, dy);
 		pRefreshWin->PullToFront();
 		pRefreshWin->ShowWindow();
 		Log::Line("Showing the refresh notice");
@@ -684,6 +711,12 @@ void GuardDialog::HideRefreshNotice()
 {
 	if (pRefreshWin)
 	{
+		cRZAutoRefCount<cIGZWinGen> pWinGen;
+		if (pRefreshWin->QueryInterface(kGZIID_cIGZWinGen, pWinGen.AsPPVoid()))
+		{
+			pWinGen->SetWinProc(nullptr);
+		}
+
 		if (pRefreshParent)
 		{
 			pRefreshParent->ChildDelete(pRefreshWin);
@@ -1179,9 +1212,26 @@ void GuardDialog::Show(const Warning& warning)
 	}
 }
 
-// The game's button clicks, and the mouse on the warning, which doesn't reach the map under it, like the chat panel's
+// The game's button clicks, and the mouse on the warning, which doesn't reach the map under it, like the chat panel's.
+// The refresh notice comes here too, for the mouse anywhere over the view while it's shown.
 bool GuardDialog::DoWinProcMessage(cIGZWin* pSender, cGZMessage& msg)
 {
+	// The refresh notice keeps every click, and the rest of the mouse, from the view under it
+	if (pRefreshWin && pSender == pRefreshWin)
+	{
+		switch (msg.dwMessageType)
+		{
+		case kGZWinMessageMouseDownL:
+		case kGZWinMessageMouseUpL:
+		case kGZWinMessageMouseDownR:
+		case kGZWinMessageMouseUpR:
+		case kGZWinMessageMouseWheel:
+		case kGZWinMessageMouseMove:
+			return true;
+		}
+		return false;
+	}
+
 	int32_t x = static_cast<int32_t>(msg.dwData1);
 	int32_t y = static_cast<int32_t>(msg.dwData2);
 
