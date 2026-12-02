@@ -41,7 +41,7 @@ STATUS_SIZE = 14
 TITLE_BUTTON_SIZE = (22, 20)	# like the game's
 AUTOSAVE_SIZE = (168, 38)	# must match ui/AutosaveDialog.ui
 REFRESH_SIZE = (320, 58)	# must match ui/RefreshDialog.ui
-REFRESH_BAR = (16, 34, 304, 42)	# the progress bar's area in ui/RefreshDialog.ui, whose track is drawn on the plate
+REFRESH_BAR = (16, 34, 304, 42)	# the progress bar's area when full (ui/RefreshDialog.ui starts it with no width); its track is drawn on the plate
 
 STATES = ("disabled", "normal", "pressed", "hover")
 

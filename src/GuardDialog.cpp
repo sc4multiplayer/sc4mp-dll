@@ -637,6 +637,12 @@ void GuardDialog::ShowRefreshNotice(const std::string& text, int32_t percent)
 		pRefreshParent = pNewParent;
 		pRefreshParent->AddRef();
 		pRefreshWin = pNewWin;
+		// Put in the middle of the view (like the launcher's refresh window) before it's added to it, so its parts are laid out there
+		// from the start: moved after, the bar was drawn for a moment where it was before the move. The pinned gzcom-dll's GZWinMoveTo
+		// moves by an offset (see GZWinInterfaces.h).
+		int32_t dx = (pRefreshParent->GetW() - pRefreshWin->GetW()) / 2 - pRefreshWin->GetL();
+		int32_t dy = (pRefreshParent->GetH() - pRefreshWin->GetH()) / 2 - pRefreshWin->GetT();
+		pRefreshWin->GZWinMoveTo(dx, dy);
 		pRefreshParent->ChildAdd(pRefreshWin);
 		created = true;
 	}
@@ -647,32 +653,25 @@ void GuardDialog::ShowRefreshNotice(const std::string& text, int32_t percent)
 		pText->SetCaption(cRZBaseString(text));
 	}
 
-	// No bar while the launcher can't tell how far it is (eg. before it knows how much there is to download)
+	// The bar's width follows how far the refresh is, and it has no width while the launcher can't tell yet (eg. before it knows how much
+	// there is to download). It's never hidden and shown again, since the game drew it for a moment in the wrong place when it was shown.
+	int32_t barWidth = 0;
+	if (percent > 0)
+	{
+		if (percent > 100)
+		{
+			percent = 100;
+		}
+		barWidth = kRefreshBarWidth * percent / 100;
+	}
 	cRZAutoRefCount<cIGZWin> pBar;
 	if (pRefreshWin->GetChildAs(kRefreshBarID, GZIID_cIGZWin, pBar.AsPPVoid()))
 	{
-		if (percent < 0)
-		{
-			pBar->HideWindow();
-		}
-		else
-		{
-			if (percent > 100)
-			{
-				percent = 100;
-			}
-			pBar->SetW(kRefreshBarWidth * percent / 100);
-			pBar->ShowWindow();
-		}
+		pBar->SetW(barWidth);
 	}
 
-	// Moved to the middle of the view (like the launcher's refresh window) only once the bar has its width, since changing the bar's
-	// width after the move drew it where it was before the move. The pinned gzcom-dll's GZWinMoveTo moves by an offset (see GZWinInterfaces.h).
 	if (created)
 	{
-		int32_t dx = (pRefreshParent->GetW() - pRefreshWin->GetW()) / 2 - pRefreshWin->GetL();
-		int32_t dy = (pRefreshParent->GetH() - pRefreshWin->GetH()) / 2 - pRefreshWin->GetT();
-		pRefreshWin->GZWinMoveTo(dx, dy);
 		pRefreshWin->PullToFront();
 		pRefreshWin->ShowWindow();
 		Log::Line("Showing the refresh notice");
