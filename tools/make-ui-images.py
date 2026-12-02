@@ -42,6 +42,7 @@ TITLE_BUTTON_SIZE = (22, 20)	# like the game's
 AUTOSAVE_SIZE = (168, 38)	# must match ui/AutosaveDialog.ui
 REFRESH_SIZE = (320, 58)	# must match ui/RefreshDialog.ui
 REFRESH_BAR = (16, 34, 304, 42)	# the progress bar's area when full (ui/RefreshDialog.ui starts it with no width); its track is drawn on the plate
+REFRESH_BAR_IMAGE_WIDTH = 4	# the narrowest the bar is drawn (see GuardDialog.cpp's kRefreshBarMinimumWidth)
 
 STATES = ("disabled", "normal", "pressed", "hover")
 
@@ -199,10 +200,12 @@ def draw_refresh_notice():
 
 
 def draw_refresh_bar():
-	"""Draws the region refresh notice's progress bar, a flat blue strip whose width the DLL sets to how far the refresh is."""
+	"""Draws the region refresh notice's progress bar, a flat blue strip whose width the DLL sets to how far the refresh is. It's only a
+	few pixels wide and the game stretches it to the bar's width: drawn into a bar narrower than itself, the game put it to the left of
+	the notice."""
 
 	left, top, right, bottom = REFRESH_BAR
-	return Image.new("RGBA", (right - left, bottom - top), BLUE + (255,))
+	return Image.new("RGBA", (REFRESH_BAR_IMAGE_WIDTH, bottom - top), BLUE + (255,))
 
 
 def draw_title_button(draw_icon):

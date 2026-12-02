@@ -90,6 +90,7 @@ static constexpr uint32_t kRefreshPlateID = 0x7B3E9AE9;	// the plate in the midd
 static constexpr uint32_t kRefreshTextID = 0x7B3E9AE7;
 static constexpr uint32_t kRefreshBarID = 0x7B3E9AE8;
 static constexpr int32_t kRefreshBarWidth = 288;	// the bar's width in ui/RefreshDialog.ui, when the refresh is done
+static constexpr int32_t kRefreshBarMinimumWidth = 4;	// its image's width: the game draws the image wrong in a bar narrower than it
 static constexpr ULONGLONG kRefreshNoticeMaximum = 300000;	// milliseconds the notice stays up without word from the launcher, in case it never says the refresh is over
 
 // --- Advisor advice ---
@@ -686,6 +687,10 @@ void GuardDialog::ShowRefreshNotice(const std::string& text, int32_t percent)
 			percent = 100;
 		}
 		barWidth = kRefreshBarWidth * percent / 100;
+		if (barWidth < kRefreshBarMinimumWidth)
+		{
+			barWidth = 0;	// too little to show yet
+		}
 	}
 	cRZAutoRefCount<cIGZWin> pBar;
 	if (pPlate->GetChildAs(kRefreshBarID, GZIID_cIGZWin, pBar.AsPPVoid()))
