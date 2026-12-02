@@ -148,6 +148,8 @@ public:
 			bridge.Send(message);
 		});
 		bridge.SetNeighborSavedHandler([this](const std::string& path, int32_t x, int32_t z) { guard.PostNeighborSaved(path, x, z); });
+		bridge.SetNeighborMeltdownHandler([this](const std::string& mayor, const std::string& city) { guard.PostNeighborMeltdown(mayor, city); });
+		guard.SetMeltdownHandler([this]() { SendCityEvent("nuclear_meltdown", "A nuclear power plant exploded in"); });	// the launcher tells the other mayors
 		bridge.SetNeighborDealsHandler([this](const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborDeals& deals)
 		{
 			guard.PostNeighborDeals(path, x, z, title, text, deals);

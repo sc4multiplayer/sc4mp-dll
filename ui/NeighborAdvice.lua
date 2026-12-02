@@ -18,8 +18,12 @@
 --    sc4mp_neighbor_water_networks           -- eg. "a water pipe"
 --    sc4mp_neighbor_deals_added              -- eg. "sell us power", from the neighbour's side
 --    sc4mp_neighbor_deals_removed            -- eg. "buy power from them", from the city's side
+--    sc4mp_meltdown_mayor                    -- the mayor whose nuclear power plant exploded, eg. "Ann"
+--    sc4mp_meltdown_city                     -- their city, eg. "Alpha"
 --
--- The DLL also adds game.sc4mp_decline_deals(), which cancels the deals the last new deal advice was about.
+-- The DLL also adds game.sc4mp_decline_deals(), which cancels the deals the last new deal advice was about,
+-- game.sc4mp_nuclear_free_zone(), which enacts the Nuclear Free Zone ordinance, and game.sc4mp_report_meltdown(), which tells the
+-- launcher a nuclear power plant exploded in the city.
 --
 -- The event IDs must match the DLL's (GuardDialog.cpp). The texts are also in the game's text database (as `text@<id>`), which
 -- `tools/make-ui-dat.py` writes from this file, since the game shows an error for text that isn't in it.
@@ -36,6 +40,8 @@ sc4mp_neighbor_power_networks = ""
 sc4mp_neighbor_water_networks = ""
 sc4mp_neighbor_deals_added = ""
 sc4mp_neighbor_deals_removed = ""
+sc4mp_meltdown_mayor = ""
+sc4mp_meltdown_city = ""
 
 sc4mp_events = {}
    sc4mp_events.NEIGHBOR_CONNECTION_TRANSPORTATION = hex2dec('b65dd15d')
@@ -48,6 +54,7 @@ sc4mp_events = {}
    sc4mp_events.NEIGHBOR_CONNECTION_WATER = hex2dec('5057eb73')
    sc4mp_events.NEIGHBOR_DEAL_ADDED = hex2dec('d3890566')
    sc4mp_events.NEIGHBOR_DEAL_REMOVED = hex2dec('53882d46')
+   sc4mp_events.NEIGHBOR_MELTDOWN = hex2dec('66c28069')
 
 ------------ Advice record ----
 -- A neighbour connected a road, rail, highway, etc. to the city (from launchers that don't tell them apart)
@@ -180,3 +187,28 @@ a.title = [[text@71639c73 #s@sc4mp_neighbor_city# Backs Out of the Deal]]
 a.message = [[text@df8162af Bad news, Mayor. #s@sc4mp_neighbor_mayor# of #s@sc4mp_neighbor_city# has called off our deal to #s@sc4mp_neighbor_deals_removed#. Let's make sure we can cover the difference on our own, or look for a better offer in the <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">neighbor deals</a>.]]
 a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
 a.mood = advice_moods.BAD_JOB
+
+------------ Advice record ----
+-- A nuclear power plant exploded in another mayor's city
+a = advices : create_advice(hex2dec('e638b12f'), nil)
+a.type = advice_types.ENVIRONMENT
+a.event = sc4mp_events.NEIGHBOR_MELTDOWN
+a.trigger = "not game.ordinance_is_on(ordinance_ids.ORDINANCE_NUKEFREE)"	-- not in a city that already is one
+a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
+a.frequency = 1
+a.title = [[text@7bcbb8ab Nuclear Apocalypse in #s@sc4mp_meltdown_city#]]
+a.message = [[text@756b5d16 Mayor, this is a catastrophe! Mayor #s@sc4mp_meltdown_mayor#'s nuclear power plant in #s@sc4mp_meltdown_city# has blown sky high, and the fallout is drifting our way as we speak. Our air, our water, our children! I beg you, declare #city# a <a href="#link_id#game.sc4mp_nuclear_free_zone();game.retire_advice()">Nuclear Free Zone</a> today, before we're next to glow in the dark.]]
+a.priority = tuning_constants.ADVICE_PRIORITY_URGENT	-- it pops up on every difficulty
+a.mood = advice_moods.ALARM
+
+------------ Advice record ----
+-- Never shown: its trigger tells the DLL when a nuclear power plant explodes in the city (the game's own advice for it still comes), so
+-- the other mayors hear about it. game.sc4mp_report_meltdown() returns nothing, so the trigger is false.
+a = advices : create_advice(hex2dec('a90d56a8'), nil)
+a.type = advice_types.ENVIRONMENT
+a.event = game_events.NUKE_EXPLOSION
+a.trigger = "game.sc4mp_report_meltdown()"
+a.title = [[text@5c3e9a17 Nuclear Meltdown]]
+a.message = [[text@5c3e9a18 A nuclear power plant exploded.]]
+a.priority = tuning_constants.ADVICE_PRIORITY_LOW
+a.mood = advice_moods.ALARM
