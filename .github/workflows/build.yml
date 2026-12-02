@@ -2,9 +2,18 @@ name: Build
 
 # Only after merging into main, so unreviewed code (eg. from a pull request) isn't built into a downloadable DLL.
 # Other branches can be built with "Run workflow".
+# Merges that only change files that don't go into the DLL aren't built, since every build of main is published as a release:
+#  -> a rebuild of the same code still differs from the last release, by the time it was built
+#  -> the launcher bundles the DLL, so each release opens a pull request there to update it
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "**.md"
+      - License.txt
+      - Third Party Notices.txt
+      - .github/workflows/claude.yml
+      - .github/workflows/release.yml
   workflow_dispatch:
 
 jobs:
