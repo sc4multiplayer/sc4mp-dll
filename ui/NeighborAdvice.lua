@@ -90,7 +90,7 @@ a.event = sc4mp_events.NEIGHBOR_CONNECTION_ROAD
 a.trigger = "1"
 a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
 a.frequency = 1
-a.title = [[text@f55415d1 Road Trip to #s@sc4mp_neighbor_road_city#]]
+a.title = [[text@f55415d1 All Roads Lead to #city#]]
 a.message = [[text@0e0bed27 Mayor #s@sc4mp_neighbor_road_mayor# of #s@sc4mp_neighbor_road_city# has just built #s@sc4mp_neighbor_road_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our city limits</a>, and I've had our crews pave our side. More ways in and out of #city# means more commuters, more customers and more trucks full of goods, so keep an eye on the traffic it brings! Now that we're connected, it might be worth seeing what kind of <a href="#link_id#game.window_budget(budget_window_types.NEIGHBOR1)">neighbor deals</a> they'll make with us.]]
 a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
 a.mood = advice_moods.GREAT_JOB
