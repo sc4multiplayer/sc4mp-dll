@@ -21,6 +21,7 @@ public:
 
 	// Starts the background thread if the launcher passed a port in SC4MP_BRIDGE_PORT.
 	// Returns false if it didn't (eg. single player), and then everything else does nothing.
+	// The thread says hello with the token the launcher passed in SC4MP_BRIDGE_TOKEN, if any (older launchers don't).
 	bool Start();
 
 	// Stops the background thread. Call it before the DLL unloads.
@@ -162,6 +163,7 @@ private:
 	void Wait(int milliseconds);
 
 	unsigned short port = 0;
+	std::string token;	// the launcher's, empty if it didn't pass one
 	std::thread thread;
 	std::atomic<bool> stopping = false;
 	std::atomic<bool> connected = false;
