@@ -22,9 +22,9 @@ connection with one JSON message per line (`src/Bridge.cpp`).
 - It must keep loading on Windows 7 SP1. If you use `std::max`/`std::min`, write `(std::max)`/`(std::min)`, since Windows headers
   define max and min as macros.
 - Keep each file's line endings as they are.
-- **Testing:** there are no automated tests, and it builds with MSVC on Windows only. To check a change from elsewhere, run the Build
-  workflow on your branch (`gh workflow run build.yml --ref <branch>`) and make sure it passes, including "Check Windows 7
-  compatibility" (the GitHub bot can't start it; say so). Anything else needs testing in game.
+- **Testing:** there are no automated tests, and it builds with MSVC on Windows only. The Build workflow runs on every PR, including
+  "Check Windows 7 compatibility": make sure it passes. PR builds aren't kept as a download, so to get a DLL to test in game, run it on
+  your branch (`gh workflow run build.yml --ref <branch>`). Anything else needs testing in game.
 
 ## Rules for every SC4MP repository
 
@@ -52,9 +52,11 @@ about this repository; where it's more specific, it wins.
    they run on their own (eg. scheduled tasks).
 7. **Answer reviews** on the same branch: make the changes asked for, and reply to each comment saying what changed, or answering it.
 
-When an org member opens an issue and no one has pushed a branch for it 10 minutes later, the GitHub bot decides whether it can do it,
-and if so opens the pull request itself. When someone mentions @claude, the bot works on its own `claude/...` branch and can't open pull
-requests: it posts a link instead, and the person who asked opens the PR from it. That's fine; follow the other steps.
+When an org member opens an issue and no one has pushed a branch for it 10 minutes later, the GitHub bot decides whether it can do it, and
+if so opens the pull request itself (add the `no bot` label to keep it off an issue, eg. an idea that needs discussing first). When someone
+mentions @claude, the bot works on its own `claude/...` branch and can't open pull requests: it posts a link instead, and the person who
+asked opens the PR from it. That's fine; follow the other steps. When a PR Claude made is opened, or its tests fail, the bot checks it and
+may push fixes to its branch, so pull before changing the branch again.
 
 If something isn't clear at any step, don't guess. Ask in a comment on the issue or PR and stop there, without making the change. That
 also goes for agents running unattended (eg. scheduled tasks and the GitHub bot), who can't ask anyone directly.
@@ -135,10 +137,11 @@ Python (the launcher, server, API and invites):
   visible. Anything visible also needs checking on Windows (and Windows 7 where it matters).
 - **Say what you couldn't test.** If you can't run the tests, build, or check something on Windows or in game (eg. you're the GitHub bot
   or a cloud session), say so in the PR and list what still needs checking by hand. Never claim a test you didn't run.
-- **Label what testing a PR needs.** When you open one, add a `needs test: <kind>` label for each kind of test it needs, so anyone can
-  see what's left: `build` (eg. the DLL's Build workflow or `docker build`), `automated` (the repository's tests), `by hand` (eg. running
-  the API or opening the website in a browser), `Windows`, `Windows 7` or `in game`. When a test is done and passes, swap its label for
-  `tested: <kind>`. If one fails, add `tested: failed` and say in a comment what failed. Only add a `tested:` label for a test you ran.
+- **Label what testing a PR needs.** When you open one, add a `needs test: <kind>` label for each kind of test it needs, so anyone can see
+  what's left: `build` (eg. the DLL's Build workflow or `docker build`), `automated` (the repository's tests), `by hand` (eg. running the
+  API or opening the website in a browser), `Windows`, `Windows 7` or `in game`. When a test is done and passes, swap its label for
+  `tested: <kind>` (the GitHub bot does this for `automated`, and for `build` in the DLL, when CI finishes). If one fails, add
+  `tested: failed` and say in a comment what failed. Only add a `tested:` label for a test you ran.
 - **Only add an automated test that would catch a real bug.** Check it fails without your change and passes with it, and say so in the
   PR. Test behaviour that matters to players and hosts (savegames, syncing, the protocol, safety checks) through the real code, eg. a real
   server and real files, rather than mocking the thing being tested.
