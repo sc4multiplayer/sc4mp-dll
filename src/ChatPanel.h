@@ -156,6 +156,7 @@ private:
 	cIGZWin* GetCoveringWindow(int32_t left, int32_t top) const;
 	int32_t GetCompassBottom(int32_t left, int32_t top) const;
 	void AvoidCoveringWindows();
+	void HideUnderBudgetPanel();
 	void SetChildVisible(uint32_t id, bool visible);
 	bool SetKeyFilter(bool add);
 	bool SetCanvasFilter(bool add);
@@ -176,6 +177,7 @@ private:
 	int32_t parentHeight = 0;
 	bool regionView = false;	// in the region view, the chip and the open panel are in the bottom right corner
 	bool uiHidden = false;	// hidden with the game's UI
+	bool budgetHidden = false;	// the chip is hidden while the city view's budget panel is over it (see HideUnderBudgetPanel)
 	ULONGLONG lastUICheck = 0;	// when FollowGameUI last checked whether the game's UI is hidden
 	ChipSpot chipSpot = ChipSpot::Home;
 	ChipSpot wantedChipSpot = ChipSpot::Home;
