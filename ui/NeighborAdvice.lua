@@ -103,7 +103,7 @@ a.event = sc4mp_events.NEIGHBOR_CONNECTION_HIGHWAY
 a.trigger = "1"
 a.timeout = tuning_constants.ADVICE_TIMEOUT_SHORT
 a.frequency = 1
-a.title = [[text@02b81af4 #city# Merges onto the Highway]]
+a.title = [[text@02b81af4 All Roads Lead to #city#]]
 a.message = [[text@f66e46db Mayor #s@sc4mp_neighbor_highway_mayor# of #s@sc4mp_neighbor_highway_city# has run #s@sc4mp_neighbor_highway_networks# right up to <a href="#link_id#game.camera_jump_and_zoom(game.event_subject(),camera_zooms.MAX_IN)">our city limits</a>, and our crews have finished the lanes on our side. Fast trips to the region's jobs and shops will bring plenty of commuters our way, so make sure our on-ramps can handle the rush!]]
 a.priority = tuning_constants.ADVICE_PRIORITY_HIGH
 a.mood = advice_moods.GREAT_JOB
