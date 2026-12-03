@@ -63,6 +63,12 @@ static constexpr int32_t kChipBottomMargin = 48;	// above the city view's news t
 static constexpr ULONGLONG kChipCheckInterval = 250;	// how often the chip checks whether a window of the game covers it
 static constexpr ULONGLONG kChipMoveDelay = 500;	// how long a new spot has to stay wanted before the chip moves, so it doesn't flicker
 static constexpr uint32_t kCompassID = 0xEA8CAD14;	// the city view's compass, along its top, with a window for each of the view's rotations (EA8CAD15 to EA8CAD18)
+
+// The city view's budget panel, from the game's UI script 96A006B0_AA3ACDFE in SimCity_1.dat
+//  -> 558x505, and the player can't move it
+//  -> its Collapse button is at its top right, where the chip is at 800x600
+static constexpr uint32_t kBudgetPanelID = 0xAA3AC001;
+
 static constexpr uint32_t kPuckID = 0x0987B48F;	// the city view's control panel (ui C973B411), which hides with the game's UI
 static constexpr ULONGLONG kUICheckInterval = 250;	// how often it's checked
 
@@ -338,6 +344,7 @@ void ChatPanel::Attach(cIGZWin* pNewParent, bool region)
 	Detach();
 	regionView = region;
 	uiHidden = false;
+	budgetHidden = false;
 	chipSpot = ChipSpot::Home;
 	wantedChipSpot = ChipSpot::Home;
 
@@ -1191,7 +1198,7 @@ void ChatPanel::FollowGameUI()
 		StopDragging();
 		pWin->HideWindow();
 	}
-	else
+	else if (!budgetHidden)	// the chip stays hidden while the budget panel is over it
 	{
 		pWin->ShowWindow();
 		Layout();
@@ -2234,6 +2241,7 @@ void ChatPanel::AvoidCoveringWindows()
 {
 	if (!pWin || !pParent || !minimized)
 	{
+		HideUnderBudgetPanel();
 		return;
 	}
 
@@ -2243,6 +2251,13 @@ void ChatPanel::AvoidCoveringWindows()
 		return;
 	}
 	lastChipCheck = now;
+
+	// The chip stays where it is while it's hidden, so it shows again in the same place
+	HideUnderBudgetPanel();
+	if (budgetHidden)
+	{
+		return;
+	}
 
 	int32_t homeLeft = 0;
 	int32_t homeTop = 0;
@@ -2287,6 +2302,70 @@ void ChatPanel::AvoidCoveringWindows()
 	chipSpot = wanted;
 	coverBottom = wantedBottom;
 	Layout();
+}
+
+// Hides the chip while the city view's budget panel is open over it, and shows it again once the panel is closed
+//  -> at 800x600 the panel and the compass fill the view's right side, so there's no free spot to move the chip to
+//  -> the open panel is always shown, since the player opened it (eg. with Enter while the chip was hidden)
+void ChatPanel::HideUnderBudgetPanel()
+{
+	if (!pWin)
+	{
+		return;
+	}
+
+	bool hidden = false;
+	cIGZWin* pBudget = nullptr;
+	if (minimized && pParent)
+	{
+		// Looked for under the whole view, since it may be inside another of the view's windows
+		pBudget = pParent->GetChildWindowFromIDRecursive(kBudgetPanelID);
+	}
+	if (pBudget)
+	{
+		// Its place in the view, adding up the windows it's in
+		//  -> they have to be shown too, since the game may hide one of them rather than the panel itself
+		//  -> otherwise the chip could stay hidden while the panel is closed
+		int32_t budgetLeft = 0;
+		int32_t budgetTop = 0;
+		bool shown = true;
+		cIGZWin* pWindow = pBudget;
+		for (int depth = 0; pWindow && pWindow != pParent && depth < kMaxWinDepth; depth++)
+		{
+			if (!pWindow->IsVisible())
+			{
+				shown = false;
+			}
+			budgetLeft += pWindow->GetL();
+			budgetTop += pWindow->GetT();
+			pWindow = pWindow->GetParentWin();
+		}
+
+		int32_t chipLeft = 0;
+		int32_t chipTop = 0;
+		GetChipPlace(chipSpot, chipLeft, chipTop);
+		hidden = shown && budgetLeft < chipLeft + kChipWidth && budgetLeft + pBudget->GetW() > chipLeft && budgetTop < chipTop + kChipHeight && budgetTop + pBudget->GetH() > chipTop;
+	}
+
+	if (hidden == budgetHidden)
+	{
+		return;
+	}
+	budgetHidden = hidden;
+
+	if (hidden)
+	{
+		Log::Line("Hid the chat chip under the budget panel");
+		pWin->HideWindow();
+		return;
+	}
+
+	Log::Line("Showed the chat panel again");
+	if (!uiHidden)
+	{
+		pWin->ShowWindow();
+		Layout();
+	}
 }
 
 // Shows the launcher's save status in the title bar, and in the chip's tooltip when minimized
