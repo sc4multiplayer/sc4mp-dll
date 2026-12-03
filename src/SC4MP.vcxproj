@@ -14,9 +14,13 @@
     <ClCompile Include="..\vendor\gzcom-dll\gzcom-dll\src\cRZBaseString.cpp" />
     <ClCompile Include="..\vendor\gzcom-dll\gzcom-dll\src\cRZBaseSystemService.cpp" />
     <ClCompile Include="..\vendor\gzcom-dll\gzcom-dll\src\cRZCOMDllDirector.cpp" />
+    <ClCompile Include="..\vendor\gzcom-dll\gzcom-dll\src\cRZMessage2.cpp" />
+    <ClCompile Include="..\vendor\gzcom-dll\gzcom-dll\src\cRZMessage2Standard.cpp" />
     <ClCompile Include="..\vendor\gzcom-dll\gzcom-dll\src\SC4UI.cpp" />
+    <ClCompile Include="..\vendor\gzcom-dll\gzcom-dll\src\SCLuaUtil.cpp" />
     <ClCompile Include="Bridge.cpp" />
     <ClCompile Include="ChatPanel.cpp" />
+    <ClCompile Include="CrashGuard.cpp" />
     <ClCompile Include="GuardDialog.cpp" />
     <ClCompile Include="Json.cpp" />
     <ClCompile Include="Log.cpp" />
@@ -29,10 +33,12 @@
     <ClInclude Include="..\vendor\gzcom-dll\gzcom-dll\include\cRZCOMDllDirector.h" />
     <ClInclude Include="Bridge.h" />
     <ClInclude Include="ChatPanel.h" />
+    <ClInclude Include="CrashGuard.h" />
     <ClInclude Include="GuardDialog.h" />
     <ClInclude Include="GZWinInterfaces.h" />
     <ClInclude Include="Json.h" />
     <ClInclude Include="Log.h" />
+    <ClInclude Include="NeighborDeals.h" />
     <ClInclude Include="Text.h" />
     <ClInclude Include="version.h" />
   </ItemGroup>
@@ -41,6 +47,9 @@
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="version.rc" />
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="sc4mp.ico" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>17.0</VCProjectVersion>

@@ -8,6 +8,7 @@
 #include "version.h"
 
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <map>
@@ -18,6 +19,44 @@ static constexpr int kReconnectDelay = 2000;	// milliseconds
 static constexpr int kPollDelay = 100;			// milliseconds between checking for messages to send
 static constexpr size_t kMaxQueuedMessages = 256;	// the oldest are dropped if the launcher stops reading
 static constexpr size_t kMaxLineLength = 64 * 1024;	// longer lines from the launcher are garbage, so the connection is reset
+
+// Reads deal types the launcher sends as hexadecimal, separated by commas, eg. "4773ffe0,4773ffe3"
+static std::vector<int32_t> ParseDealTypes(const std::string& text)
+{
+	std::vector<int32_t> types;
+	size_t start = 0;
+	while (start < text.size())
+	{
+		size_t end = text.find(',', start);
+		if (end == std::string::npos)
+		{
+			end = text.size();
+		}
+		// An empty item (eg. "a,,b" or a trailing comma) isn't a deal of type 0
+		if (end > start)
+		{
+			types.push_back(static_cast<int32_t>(std::strtoul(text.substr(start, end - start).c_str(), nullptr, 16)));
+		}
+		start = end + 1;
+	}
+	return types;
+}
+
+// Reads a city's size in tiles from the launcher, kept between 1 and 4 (the largest city in SimCity 4). A size of 0 or less, eg.
+// from a bad message, would match no tile and silently skip every deal, and a huge one could overflow when it's added to a tile.
+static int32_t ParseCitySize(const std::string& text)
+{
+	int32_t size = std::atoi(text.c_str());
+	if (size < 1)
+	{
+		size = 1;
+	}
+	if (size > 4)
+	{
+		size = 4;
+	}
+	return size;
+}
 
 Bridge::~Bridge()
 {
@@ -93,6 +132,11 @@ void Bridge::SetProgressHandler(ProgressHandler handler)
 	progressHandler = std::move(handler);
 }
 
+void Bridge::SetRefreshHandler(RefreshHandler handler)
+{
+	refreshHandler = std::move(handler);
+}
+
 void Bridge::SetGuardHandler(GuardHandler handler)
 {
 	guardHandler = std::move(handler);
@@ -116,6 +160,41 @@ void Bridge::SetClaimHandler(ClaimHandler handler)
 void Bridge::SetTakeoverHandler(TakeoverHandler handler)
 {
 	takeoverHandler = std::move(handler);
+}
+
+void Bridge::SetNeighborConnectionsHandler(NeighborConnectionsHandler handler)
+{
+	neighborConnectionsHandler = std::move(handler);
+}
+
+void Bridge::SetNeighborDealsHandler(NeighborDealsHandler handler)
+{
+	neighborDealsHandler = std::move(handler);
+}
+
+void Bridge::SetSyncedHandler(SyncedHandler handler)
+{
+	syncedHandler = std::move(handler);
+}
+
+void Bridge::SetNeighborConnectionsRemovedHandler(NeighborConnectionsRemovedHandler handler)
+{
+	neighborConnectionsRemovedHandler = std::move(handler);
+}
+
+void Bridge::SetNeighborSavedHandler(NeighborSavedHandler handler)
+{
+	neighborSavedHandler = std::move(handler);
+}
+
+void Bridge::SetAutosaveHandler(AutosaveHandler handler)
+{
+	autosaveHandler = std::move(handler);
+}
+
+void Bridge::SetClaimPromptHandler(ClaimPromptHandler handler)
+{
+	claimPromptHandler = std::move(handler);
 }
 
 void Bridge::SetLostHandler(LostHandler handler)
@@ -384,6 +463,14 @@ void Bridge::HandleLine(const std::string& line)
 			progressHandler(text);
 		}
 	}
+	else if (type == "refresh")
+	{
+		// How far the launcher's region refresh is, shown in a notice in the game until it's cleared. Not logged, since it comes often.
+		if (refreshHandler)
+		{
+			refreshHandler(text, std::atoi(message["percent"].c_str()));
+		}
+	}
 	else if (type == "server")
 	{
 		Log::Line("Launcher (server): " + message["name"]);
@@ -418,6 +505,31 @@ void Bridge::HandleLine(const std::string& line)
 			claimHandler(false, message["owner"], message["city"], message["path"]);
 		}
 	}
+	else if (type == "autosave")
+	{
+		// The open city is the player's, so it's saved every so often
+		std::string now;
+		if (message["now"] == "true")
+		{
+			now = ", and now";
+		}
+		Log::Line("Launcher (autosave): " + message["path"] + " every " + message["minutes"] + " minutes" + now);
+
+		if (autosaveHandler)
+		{
+			autosaveHandler(message["path"], std::atoi(message["minutes"].c_str()), message["now"] == "true");
+		}
+	}
+	else if (type == "claim_prompt")
+	{
+		// The open city's last mayor's claim expired, so the player is asked whether to claim it
+		Log::Line("Launcher (claim prompt): " + message["path"]);
+
+		if (claimPromptHandler)
+		{
+			claimPromptHandler(message["path"], message["title"], message["text"], std::atoi(message["minutes"].c_str()));
+		}
+	}
 	else if (type == "takeover")
 	{
 		// The player is taking over the open city, which still has the last mayor's name
@@ -426,6 +538,97 @@ void Bridge::HandleLine(const std::string& line)
 		if (takeoverHandler)
 		{
 			takeoverHandler(message["path"], message["mayor"]);
+		}
+	}
+	else if (type == "neighbor_connections")
+	{
+		// A neighbour's savegame was replaced with new connections to the open city
+		Log::Line("Launcher (neighbor_connections): " + message["x"] + ", " + message["z"]);
+
+		if (neighborConnectionsHandler)
+		{
+			NeighborAdvice advice;
+			advice.advisor = message["advisor"];
+			advice.mayor = message["mayor"];
+			advice.city = message["city"];
+			advice.networks = message["networks"];
+			advice.cellX = std::atoi(message["cell_x"].c_str());
+			advice.cellZ = std::atoi(message["cell_z"].c_str());
+			advice.loaded = message["loaded"] == "true";
+			neighborConnectionsHandler(message["path"], std::atoi(message["x"].c_str()), std::atoi(message["z"].c_str()), message["title"], message["text"], advice);
+		}
+	}
+	else if (type == "neighbor_connections_removed")
+	{
+		// A neighbour's savegame was replaced without some of its connections to the open city
+		Log::Line("Launcher (neighbor_connections_removed): " + message["x"] + ", " + message["z"] + ": " + message["connections"]);
+
+		if (neighborConnectionsRemovedHandler)
+		{
+			// "type,x,z;type,x,z"
+			std::vector<Connection> connections;
+			const std::string& text = message["connections"];
+			size_t start = 0;
+			while (start < text.size())
+			{
+				size_t end = text.find(';', start);
+				if (end == std::string::npos)
+				{
+					end = text.size();
+				}
+				Connection connection;
+				if (sscanf_s(text.substr(start, end - start).c_str(), "%u,%d,%d", &connection.type, &connection.x, &connection.z) == 3)
+				{
+					connections.push_back(connection);
+				}
+				start = end + 1;
+			}
+			neighborConnectionsRemovedHandler(message["path"], std::atoi(message["x"].c_str()), std::atoi(message["z"].c_str()), message["text"], connections);
+		}
+	}
+	else if (type == "synced")
+	{
+		// Answered once the game has what the launcher posted before it
+		Log::Line("Launcher (synced): " + message["hashcode"]);
+		if (syncedHandler)
+		{
+			syncedHandler(message["hashcode"]);
+		}
+	}
+	else if (type == "neighbor_saved")
+	{
+		// A city in the open city's region was saved by its mayor and downloaded
+		if (neighborSavedHandler)
+		{
+			neighborSavedHandler(message["path"], std::atoi(message["x"].c_str()), std::atoi(message["z"].c_str()));
+		}
+	}
+	else if (type == "neighbor_deals")
+	{
+		// A neighbour's savegame was replaced with new or cancelled deals with the open city, or the city loaded with new ones
+		Log::Line("Launcher (neighbor_deals): " + message["x"] + ", " + message["z"] + ": added " + message["added"] + ", removed " + message["removed"]);
+
+		if (neighborDealsHandler)
+		{
+			NeighborDeals deals;
+			deals.added = ParseDealTypes(message["added"]);
+			deals.removed = ParseDealTypes(message["removed"]);
+			deals.mayor = message["mayor"];
+			deals.city = message["city"];
+			deals.addedText = message["added_text"];
+			deals.removedText = message["removed_text"];
+			deals.cityX = std::atoi(message["city_x"].c_str());
+			deals.cityZ = std::atoi(message["city_z"].c_str());
+			if (!message["city_size"].empty())
+			{
+				deals.citySize = ParseCitySize(message["city_size"]);
+			}
+			if (!message["neighbor_size"].empty())
+			{
+				deals.neighborSize = ParseCitySize(message["neighbor_size"]);
+			}
+			deals.loaded = message["loaded"] == "true";
+			neighborDealsHandler(message["path"], std::atoi(message["x"].c_str()), std::atoi(message["z"].c_str()), message["title"], message["text"], deals);
 		}
 	}
 	else

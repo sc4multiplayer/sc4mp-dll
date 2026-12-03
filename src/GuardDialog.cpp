@@ -1,35 +1,60 @@
 #include "GuardDialog.h"
 #include "ChatPanel.h"
 #include "GZWinInterfaces.h"
+#include "CrashGuard.h"
 #include "Log.h"
 #include "Text.h"
 
 #include "cGZMessage.h"
 #include "cGZPersistResourceKey.h"
+#include "cIGZCOM.h"
 #include "cIGZFrameWork.h"
 #include "cIGZWin.h"
 #include "cIGZWinMgr.h"
+#include "cISC4AdviceSubject.h"
+#include "cISC4AdvisorSystem.h"
 #include "cISC4App.h"
 #include "cISC4City.h"
+#include "cISCLua.h"
+#include "SCLuaUtil.h"
+#include "cISC4Simulator.h"
+#include "cIGZDate.h"
+#include "NeighborDeals.h"
+#include "cISC4Region.h"
+#include "cISC4RegionalCity.h"
+#include "cIGZMessageServer2.h"
+#include "cRZMessage2Standard.h"
+#include "cISC4DisasterLayer.h"
 #include "cRZAutoRefCount.h"
 #include "cRZBaseString.h"
 #include "cRZCOMDllDirector.h"
 #include "GZServPtrs.h"
 #include "SC4UI.h"
 
+#include <algorithm>
 #include <cctype>
 #include <iterator>
+#include <list>
+#include <map>
 #include <vector>
+
+// --- The service ---
 
 // A random ID, which must not be used by any other plugin
 static constexpr uint32_t kGuardDialogServiceID = 0x7B3E9AC0;
 
-// The UI script in ui/GuardDialog.ui (packed into sc4mp-dll-ui.dat by tools/make-ui-dat.py) and its window IDs
+// --- Dialogs (the claimed city warning, the claim prompt and the launcher's alerts) ---
+
+// The UI scripts in ui/ are packed into sc4mp-dll-ui.dat by tools/make-ui-dat.py. They all share this group, and each has its own
+// instance. The notices below use the same group.
 static constexpr uint32_t kDialogGroup = 0xC0E6A1C5;
-static constexpr uint32_t kDialogInstance = 0x5D2C7E43;
+static constexpr uint32_t kDialogInstance = 0x5D2C7E43;	// ui/GuardDialog.ui: the claimed city warning
 static constexpr uint32_t kAlertInstance = 0x5D2C7E44;	// ui/AlertDialog.ui: the same dialog with one OK button, for the launcher's alerts
-static constexpr uint32_t kTitleID = 0x7B3E9AC3;
+static constexpr uint32_t kClaimInstance = 0x5D2C7E46;	// ui/ClaimDialog.ui: the same dialog with "Claim it" and "Not now", for the prompt to claim the open city
+
+// Window IDs inside the dialogs
 static constexpr uint32_t kDialogID = 0x7B3E9AC1;
+static constexpr uint32_t kTitleID = 0x7B3E9AC3;
 static constexpr uint32_t kSignID = 0x7B3E9ACA;
 static constexpr uint32_t kBackButtonID = 0x7B3E9AC7;
 static constexpr uint32_t kStayButtonID = 0x7B3E9AC9;
@@ -41,10 +66,66 @@ static constexpr uint32_t kBelowOwnerIDs[] = { 0x7B3E9AC5, 0x7B3E9AC6, kBackButt
 static constexpr int32_t kLineWidth = 284;	// the owner lines' text windows (in GenBodyMedium), less their gutters
 static constexpr int32_t kLineHeight = 18;
 static constexpr int32_t kAlertSpare = 35;	// the space the alert has below its first line (beside its sign), which its next lines use before it grows
-static constexpr ULONGLONG kPromptWait = 2000;	// a dialog of the game's this soon after the city opens (eg. to reconcile the edges) is answered first
 static constexpr int32_t kTitleBandHeight = 34;	// the frame's title band, by which the warning is dragged
+
+// Timing and limits
+static constexpr ULONGLONG kPromptWait = 2000;	// a dialog of the game's this soon after the city opens (eg. to reconcile the edges) is answered first
 static constexpr ULONGLONG kUICheckInterval = 250;	// how often it checks whether the game's UI is hidden, like the chat panel
 static constexpr size_t kMaxAlerts = 3;	// a few failures in a row are shown one after another, not piled up
+
+// --- Autosave and its notice ---
+
+static constexpr uint32_t kAutosaveInstance = 0x5D2C7E45;	// ui/AutosaveDialog.ui: the notice shown while the city is autosaved
+static constexpr uint32_t kAutosaveID = 0x7B3E9AE1;
+static constexpr ULONGLONG kAutosaveNoticeLead = 300;	// milliseconds the notice is up before the game pauses to save, so it's drawn first
+static constexpr ULONGLONG kAutosaveNoticeMinimum = 2000;	// milliseconds the notice stays up at least, so it can be read
+static constexpr ULONGLONG kAutosaveNoticeMaximum = 60000;	// milliseconds it stays up at most, if the game never says it saved
+static constexpr ULONGLONG kAutosaveStartWait = 3000;	// milliseconds the game has to start saving once asked, or it isn't saving (eg. saving is disabled)
+
+// --- Region refresh notice ---
+
+static constexpr uint32_t kRefreshInstance = 0x5D2C7E47;	// ui/RefreshDialog.ui: the notice shown while the launcher refreshes the regions
+static constexpr uint32_t kRefreshID = 0x7B3E9AE5;
+static constexpr uint32_t kRefreshPlateID = 0x7B3E9AE9;	// the plate in the middle, with the text and the bar
+static constexpr uint32_t kRefreshTextID = 0x7B3E9AE7;
+static constexpr uint32_t kRefreshBarID = 0x7B3E9AE8;
+static constexpr int32_t kRefreshBarWidth = 288;	// the bar's width in ui/RefreshDialog.ui, when the refresh is done
+static constexpr int32_t kRefreshBarMinimumWidth = 4;	// its image's width: the game draws the image wrong in a bar narrower than it
+static constexpr ULONGLONG kRefreshNoticeMaximum = 300000;	// milliseconds the notice stays up without word from the launcher, in case it never says the refresh is over
+
+// --- Advisor advice ---
+
+// The advice script's events (ui/NeighborAdvice.lua), one per kind of network, for a neighbour's new connections (transportation is for
+// launchers that don't tell them apart). Random IDs, which must not be used by the game or any other plugin.
+static constexpr uint32_t kNeighborConnectionTransportationEvent = 0xB65DD15D;
+static constexpr uint32_t kNeighborConnectionRoadEvent = 0x6142670A;
+static constexpr uint32_t kNeighborConnectionHighwayEvent = 0xD9C12530;
+static constexpr uint32_t kNeighborConnectionRailEvent = 0x8BC0E620;
+static constexpr uint32_t kNeighborConnectionSubwayEvent = 0xF391C64B;
+static constexpr uint32_t kNeighborConnectionMonorailEvent = 0xD829A607;
+static constexpr uint32_t kNeighborConnectionPowerEvent = 0x517687C4;
+static constexpr uint32_t kNeighborConnectionWaterEvent = 0x5057EB73;
+static constexpr uint32_t kNeighborDealAddedEvent = 0xD3890566;
+static constexpr uint32_t kNeighborDealRemovedEvent = 0x53882D46;
+
+// How long each kind of advice waits before it's shown again, so a neighbour saving again and again doesn't keep bringing up advisors
+static constexpr ULONGLONG kAdviceCooldown = 2 * 60 * 1000;
+
+// The game's advice subject, which is where an advice's links jump to (its class and interface, from the game's own code)
+static constexpr uint32_t kSC4AdviceSubjectClassID = 0x6A26D049;
+static constexpr uint32_t kSC4AdviceSubjectIID = 0x6A26D050;
+
+// --- Neighbour connections and deals ---
+
+// The message the game sends when the player finishes "Reconcile Edges". We send it ourselves because, when its third number is 1,
+// the game builds the open city's side of every road, rail, pipe and power line its neighbours bring to the border, the same work
+// it does when a city loads. (Found by decompiling the game.)
+static constexpr uint32_t kSC4MessageRegionalCityChanged = 0xCA63D517;
+
+// The two flag bits the game sets on a deal that was cancelled or ran out (the launcher reads the same ones from savegames). We don't
+// know which bit means which, so either one counts as ended. Ended deals are skipped: the game removes them at the end of the month,
+// and a new deal of the same type takes their place, so they must not count as the deal the city has.
+static constexpr int32_t kDealEndedFlags = 0x4 | 0x40;
 
 // Splits text into lines that fit `width` pixels, breaking at spaces, and inside a word only if it's longer than a line
 static std::vector<std::wstring> WrapToWidth(const std::wstring& text, int32_t width)
@@ -98,9 +179,42 @@ static std::vector<std::wstring> WrapToWidth(const std::wstring& text, int32_t w
 	return lines;
 }
 
+// The guard dialog, for the advice script's command, which the game calls without one
+static GuardDialog* spGuardDialog = nullptr;
+
+// Calls `function` in a guard, and if it faults, tells the player that SC4MP skipped it instead of letting the game crash
+template <typename Function>
+bool GuardDialog::GuardedCall(const char* what, Function& function)
+{
+	if (CrashGuard::Call(what, function))
+	{
+		return true;
+	}
+	// The game's code stopped halfway, so the city may be left half-changed (eg. a deal half added). Saving it could keep that for
+	// good and send it to the server, so the autosave is off for this city, and the player is told how to be safe.
+	autosavePath.clear();
+	autosaveNow = false;
+	PostAlert("SC4MP", std::string("Something went wrong while ") + what + ", so SC4MP skipped it.\n\n"
+		"To be safe, SC4MP won't autosave this city. Go back to the region without saving, then open the city again.\n\n"
+		"Please send SC4MP.log (next to the SC4MP DLL) to the SC4MP team.");
+	return false;
+}
+
+// game.sc4mp_decline_deals(), which the new deal advice's Decline link runs
+static int32_t DeclineNeighborDealsCommand(lua_State* pState)
+{
+	if (spGuardDialog)
+	{
+		auto decline = [&]() { spGuardDialog->DeclineNeighborDeals(); };
+		spGuardDialog->GuardedCall("declining the neighbours' deals", decline);
+	}
+	return 0;
+}
+
 GuardDialog::GuardDialog()
 	: cRZBaseSystemService(kGuardDialogServiceID, 0)
 {
+	spGuardDialog = this;
 }
 
 void GuardDialog::Start(ParentFunction parent)
@@ -127,6 +241,11 @@ void GuardDialog::Start(ParentFunction parent)
 	started = true;
 }
 
+void GuardDialog::SetSyncedHandler(SyncedFunction handler)
+{
+	syncedHandler = std::move(handler);
+}
+
 void GuardDialog::Stop()
 {
 	if (!started)
@@ -135,6 +254,8 @@ void GuardDialog::Stop()
 	}
 
 	Detach();
+	HideAutosaveNotice();
+	HideRefreshNotice();
 
 	cIGZFrameWork* pFramework = RZGetFrameWork();
 	if (pFramework)
@@ -206,10 +327,444 @@ void GuardDialog::PostTakeover(const std::string& path, const std::string& mayor
 	takeoverMayor = mayor;
 }
 
+void GuardDialog::PostNeighborConnections(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborAdvice& advice)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+
+	if (path != neighborConnectionsPath)
+	{
+		neighborConnectionTiles.clear();
+		neighborConnectionsText.clear();
+		neighborAdvices.clear();
+	}
+	neighborConnectionsPath = path;
+	if (std::find(neighborConnectionTiles.begin(), neighborConnectionTiles.end(), std::make_pair(x, z)) == neighborConnectionTiles.end())
+	{
+		neighborConnectionTiles.emplace_back(x, z);	// the launcher sends a message per advisor, so the same neighbour can come more than once
+	}
+	neighborAdvices.push_back(advice);
+	neighborConnectionsTitle = title;
+	if (!text.empty())
+	{
+		if (!neighborConnectionsText.empty())
+		{
+			neighborConnectionsText += "\n\n";
+		}
+		neighborConnectionsText += text;	// several neighbours in the same frame get one notice
+	}
+}
+
+void GuardDialog::PostNeighborSaved(const std::string& path, int32_t x, int32_t z)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+
+	if (path != savedNeighborsPath)
+	{
+		savedNeighborTiles.clear();
+	}
+	savedNeighborsPath = path;
+	if (std::find(savedNeighborTiles.begin(), savedNeighborTiles.end(), std::make_pair(x, z)) == savedNeighborTiles.end())
+	{
+		savedNeighborTiles.emplace_back(x, z);
+	}
+}
+
+void GuardDialog::PostSynced(const std::string& hashcode)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+	syncedHashcodes.push_back(hashcode);
+}
+
+void GuardDialog::PostNeighborConnectionsRemoved(const std::string& path, int32_t x, int32_t z, const std::vector<Bridge::Connection>& connections)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+
+	if (path != removedConnectionsPath)
+	{
+		removedConnections.clear();
+	}
+	removedConnectionsPath = path;
+	removedConnections.insert(removedConnections.end(), connections.begin(), connections.end());
+}
+
+void GuardDialog::PostNeighborDeals(const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborDeals& deals)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+
+	PendingDeals pending;
+	pending.path = path;
+	pending.x = x;
+	pending.z = z;
+	pending.title = title;
+	pending.text = text;
+	pending.deals = deals;
+	neighborDeals.push_back(pending);
+}
+
+void GuardDialog::PostClaimPrompt(const std::string& path, const std::string& title, const std::string& text, int32_t minutes)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+
+	Warning prompt;
+	prompt.claimPrompt = true;
+	prompt.path = path;
+	prompt.title = title;
+	prompt.text = text;
+	prompt.minutes = minutes;
+	pendingWarning = prompt;
+}
+
+void GuardDialog::SetAutosavingHandler(AutosavingFunction handler)
+{
+	autosavingHandler = std::move(handler);
+}
+
+void GuardDialog::PostRefresh(const std::string& text, int32_t percent)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+
+	postedRefresh = std::make_pair(text, percent);	// only the latest matters
+}
+
+void GuardDialog::PostAutosave(const std::string& path, int32_t minutes, bool now)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+
+	postedAutosavePath = path;
+	postedAutosaveMinutes = minutes;
+	postedAutosaveNow = now;
+}
+
+// Whether a disaster is going on in `pCity`, when the game doesn't let the player save
+static bool IsDisasterOngoing(cISC4City* pCity)
+{
+	cISC4DisasterLayer* pDisasterLayer = pCity->GetDisasterLayer();
+	return pDisasterLayer && pDisasterLayer->IsADisasterOngoing();
+}
+
+// The neighbours simulator of `pCity` (which must not be null). The pinned gzcom-dll says GetNeighborsSimulator returns a plain
+// number (intptr_t), because it has no type for the simulator. The game really returns a pointer to it, so we turn the number
+// back into a pointer of the type NeighborDeals.h declares. The result may be null, so each caller checks it.
+static cISC4NeighborsSimulator* GetNeighborsSimulator(cISC4City* pCity)
+{
+	return reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());
+}
+
+// Saves the open city when it's due (see `PostAutosave`): after enough time with it open, paused or not (players build while it's paused), and only while nothing modal (eg. a
+// dialog of the game's) is open and there's no disaster, since the game can't save then.
+//
+// An autosave goes through these steps, one or more frames apart. The fields say which step it's at:
+//   1. Waiting: until it's due (`autosavePlayed` reaches `autosaveInterval`, or `autosaveNow` is set).
+//   2. Notice shown: our notice goes up first, because the game doesn't draw while it saves (`autosaveSaveAt` is when to save).
+//   3. Save asked: the game is asked to save (`autosaveSaving` is set, and `autosaveRequestedAt` is when it was asked).
+//   4. Game saving: the game says it started (CitySaving clears `autosaveRequestedAt`). If it doesn't start within
+//      kAutosaveStartWait, it isn't going to, and the notice is hidden.
+//   5. Done: the game says it saved (CitySaved clears `autosaveSaving` and sets `autosaveNoticeHideAt`).
+//   6. Notice hidden: once it has been up long enough to read (OnTick, at `autosaveNoticeHideAt`).
+void GuardDialog::Autosave()
+{
+	ULONGLONG now = GetTickCount64();
+	ULONGLONG elapsed = 0;
+	if (autosaveLastTick)
+	{
+		elapsed = now - autosaveLastTick;
+	}
+	autosaveLastTick = now;
+
+	if (autosavePath.empty() || !IsOpenCity(autosavePath))
+	{
+		return;
+	}
+
+	cISC4AppPtr pApp;
+	cISC4City* pCity = nullptr;
+	if (pApp)
+	{
+		pCity = pApp->GetCity();
+	}
+	if (!pCity || !pCity->GetEstablished())
+	{
+		return;
+	}
+
+	autosavePlayed += elapsed;
+
+	// The notice first, then the save once it's been drawn, since the game doesn't draw while it saves
+	if (autosaveSaveAt)
+	{
+		// A disaster that started meanwhile puts it off until it's over
+		if (IsDisasterOngoing(pCity))
+		{
+			Log::Line("Putting off the autosave until the disaster is over");
+			autosaveSaveAt = 0;
+			autosaveNow = true;
+			HideAutosaveNotice();
+		}
+		else if (now >= autosaveSaveAt && !IsGameModal())
+		{
+			autosaveSaveAt = 0;
+			autosaveSaving = true;
+			autosaveRequestedAt = now;
+			// First false: don't show the game's "City saved" message, since we show our own notice. Second false: a full save that
+			// also updates the city's picture in the region view, like Ctrl+S.
+			pApp->RequestSaveCity(false, false);
+		}
+		return;
+	}
+
+	// If the game didn't start saving, it isn't going to, so the notice goes
+	if (autosaveSaving && autosaveRequestedAt && now - autosaveRequestedAt >= kAutosaveStartWait)
+	{
+		Log::Line("The game didn't save the city for the autosave");
+		autosaveSaving = false;
+		autosaveRequestedAt = 0;
+		HideAutosaveNotice();
+	}
+
+	bool due = autosaveNow || (autosaveInterval > 0 && autosavePlayed >= autosaveInterval);
+	if (!due || IsGameModal() || IsDisasterOngoing(pCity))
+	{
+		return;
+	}
+
+	if (autosaveNow)
+	{
+		Log::Line("Saving the city to claim it");
+	}
+	else
+	{
+		Log::Line("Autosaving the city");
+	}
+	autosaveNow = false;
+	autosavePlayed = 0;
+	if (autosavingHandler)
+	{
+		autosavingHandler();
+	}
+	ShowAutosaveNotice();
+	autosaveSaveAt = now + kAutosaveNoticeLead;
+}
+
+void GuardDialog::CitySaving()
+{
+	autosaveRequestedAt = 0;
+}
+
+void GuardDialog::CitySaved()
+{
+	autosavePlayed = 0;	// any save, so the next autosave is the interval after the last time the city was saved
+
+	if (autosaveSaving)
+	{
+		autosaveSaving = false;
+		autosaveNoticeHideAt = (std::max)(GetTickCount64(), autosaveNoticeShown + kAutosaveNoticeMinimum);
+	}
+}
+
+// Shows the autosave notice at the top of the city view (see ui/AutosaveDialog.ui)
+void GuardDialog::ShowAutosaveNotice()
+{
+	HideAutosaveNotice();
+
+	cIGZWin* pNewParent = nullptr;
+	if (getParent)
+	{
+		pNewParent = getParent();
+	}
+	if (!pNewParent)
+	{
+		return;
+	}
+
+	cGZPersistResourceKey key(0x00000000, kDialogGroup, kAutosaveInstance);
+	cIGZWin* pNewWin = nullptr;
+	if (!SC4UI::CreateWindowFromScript(key, pNewParent, kAutosaveID, GZIID_cIGZWin, reinterpret_cast<void**>(&pNewWin)) || !pNewWin)
+	{
+		if (pNewWin)
+		{
+			pNewWin->Release();
+		}
+		Log::Line("Unable to create the autosave notice. Is sc4mp-dll-ui.dat in the Plugins folder?");
+		return;
+	}
+
+	pAutosaveParent = pNewParent;
+	pAutosaveParent->AddRef();
+	pAutosaveWin = pNewWin;
+	pAutosaveParent->ChildAdd(pAutosaveWin);
+
+	// Centered at the top of the view. The pinned gzcom-dll's GZWinMoveTo moves by an offset (see GZWinInterfaces.h).
+	int32_t dx = (pAutosaveParent->GetW() - pAutosaveWin->GetW()) / 2 - pAutosaveWin->GetL();
+	int32_t dy = 48 - pAutosaveWin->GetT();
+	pAutosaveWin->GZWinMoveTo(dx, dy);
+	pAutosaveWin->PullToFront();
+	pAutosaveWin->ShowWindow();
+
+	autosaveNoticeShown = GetTickCount64();
+	autosaveNoticeHideAt = autosaveNoticeShown + kAutosaveNoticeMaximum;
+	Log::Line("Showing the autosave notice");
+}
+
+// Shows the region refresh notice in the middle of the view (see ui/RefreshDialog.ui), or updates it if it's already up, with `text`
+// and the bar at `percent`
+void GuardDialog::ShowRefreshNotice(const std::string& text, int32_t percent)
+{
+	refreshUpdated = GetTickCount64();
+
+	bool created = false;
+	if (!pRefreshWin)
+	{
+		cIGZWin* pNewParent = nullptr;
+		if (getParent)
+		{
+			pNewParent = getParent();
+		}
+		if (!pNewParent)
+		{
+			return;
+		}
+
+		cGZPersistResourceKey key(0x00000000, kDialogGroup, kRefreshInstance);
+		cIGZWin* pNewWin = nullptr;
+		if (!SC4UI::CreateWindowFromScript(key, pNewParent, kRefreshID, GZIID_cIGZWin, reinterpret_cast<void**>(&pNewWin)) || !pNewWin)
+		{
+			if (pNewWin)
+			{
+				pNewWin->Release();
+			}
+			Log::Line("Unable to create the refresh notice. Is sc4mp-dll-ui.dat in the Plugins folder?");
+			return;
+		}
+
+		pRefreshParent = pNewParent;
+		pRefreshParent->AddRef();
+		pRefreshWin = pNewWin;
+
+		// The notice covers the whole view and its window proc (this) keeps the mouse, so nothing else can be clicked while the
+		// regions refresh: a click on the region could open a city that's about to be replaced.
+		pRefreshWin->SetW(pRefreshParent->GetW());
+		pRefreshWin->SetH(pRefreshParent->GetH());
+		cRZAutoRefCount<cIGZWinGen> pWinGen;
+		if (pRefreshWin->QueryInterface(kGZIID_cIGZWinGen, pWinGen.AsPPVoid()))
+		{
+			pWinGen->SetWinProc(this);
+		}
+
+		// The plate goes in the middle, like the launcher's refresh window. It's moved before the notice is added to the view, so
+		// its parts are laid out there from the start: moved after, the bar was drawn for a moment where it was before the move.
+		// The pinned gzcom-dll's GZWinMoveTo moves by an offset (see GZWinInterfaces.h).
+		cRZAutoRefCount<cIGZWin> pPlate;
+		if (pRefreshWin->GetChildAs(kRefreshPlateID, GZIID_cIGZWin, pPlate.AsPPVoid()))
+		{
+			int32_t dx = (pRefreshWin->GetW() - pPlate->GetW()) / 2 - pPlate->GetL();
+			int32_t dy = (pRefreshWin->GetH() - pPlate->GetH()) / 2 - pPlate->GetT();
+			pPlate->GZWinMoveTo(dx, dy);
+		}
+
+		pRefreshParent->ChildAdd(pRefreshWin);
+		created = true;
+	}
+
+	cRZAutoRefCount<cIGZWin> pPlate;
+	if (!pRefreshWin->GetChildAs(kRefreshPlateID, GZIID_cIGZWin, pPlate.AsPPVoid()))
+	{
+		return;	// an old sc4mp-dll-ui.dat, without the plate
+	}
+
+	cRZAutoRefCount<cIGZWinText> pText;
+	if (pPlate->GetChildAs(kRefreshTextID, kGZIID_cIGZWinText, pText.AsPPVoid()))
+	{
+		pText->SetCaption(cRZBaseString(text));
+	}
+
+	// The bar's width follows how far the refresh is, and it has no width while the launcher can't tell yet (eg. before it knows how much
+	// there is to download). It's never hidden and shown again, since the game drew it for a moment in the wrong place when it was shown.
+	int32_t barWidth = 0;
+	if (percent > 0)
+	{
+		if (percent > 100)
+		{
+			percent = 100;
+		}
+		barWidth = kRefreshBarWidth * percent / 100;
+		if (barWidth < kRefreshBarMinimumWidth)
+		{
+			barWidth = 0;	// too little to show yet
+		}
+	}
+	cRZAutoRefCount<cIGZWin> pBar;
+	if (pPlate->GetChildAs(kRefreshBarID, GZIID_cIGZWin, pBar.AsPPVoid()))
+	{
+		pBar->SetW(barWidth);
+	}
+
+	if (created)
+	{
+		pRefreshWin->PullToFront();
+		pRefreshWin->ShowWindow();
+		Log::Line("Showing the refresh notice");
+	}
+	pRefreshWin->InvalidateSelfAndParents();
+}
+
+void GuardDialog::HideRefreshNotice()
+{
+	if (pRefreshWin)
+	{
+		cRZAutoRefCount<cIGZWinGen> pWinGen;
+		if (pRefreshWin->QueryInterface(kGZIID_cIGZWinGen, pWinGen.AsPPVoid()))
+		{
+			pWinGen->SetWinProc(nullptr);
+		}
+
+		if (pRefreshParent)
+		{
+			pRefreshParent->ChildDelete(pRefreshWin);
+			pRefreshParent->InvalidateSelf();
+		}
+		pRefreshWin->Release();
+		pRefreshWin = nullptr;
+	}
+	if (pRefreshParent)
+	{
+		pRefreshParent->Release();
+		pRefreshParent = nullptr;
+	}
+}
+
+void GuardDialog::HideAutosaveNotice()
+{
+	if (pAutosaveWin)
+	{
+		if (pAutosaveParent)
+		{
+			pAutosaveParent->ChildDelete(pAutosaveWin);
+			pAutosaveParent->InvalidateSelf();
+		}
+		pAutosaveWin->Release();
+		pAutosaveWin = nullptr;
+	}
+	if (pAutosaveParent)
+	{
+		pAutosaveParent->Release();
+		pAutosaveParent = nullptr;
+	}
+	autosaveNoticeHideAt = 0;
+}
+
 void GuardDialog::CityOpened(const std::string& path)
 {
+	autosavePath.clear();	// until the launcher says the city is the player's
+	autosaveSaveAt = 0;
+	autosaveSaving = false;
+	autosaveRequestedAt = 0;
+	autosaveNow = false;	// eg. "Claim it" was clicked in the last city, which closed before it was saved
+	HideAutosaveNotice();
 	warnedPath.clear();
 	renamedPath.clear();
+	syncFailed = false;	// what failed was for the city that was open before
+	registeredAdvisorSystem = nullptr;	// the new city's advisor system may be at the same address as the last one's, but needs the command added again
+	declinableDeals.clear();	// the last city's
 	openedTime = GetTickCount64();
 
 	std::optional<Warning> claim;
@@ -231,6 +786,10 @@ void GuardDialog::CityOpened(const std::string& path)
 		Log::Line("The opened city is in the launcher's list of other mayors' cities, so it's warned about right away");
 		Show(*claim);
 	}
+
+	// A deal saved twice before (eg. by an older SC4MP DLL) shows up as two line items in the budget
+	auto dedupe = [&]() { CancelDuplicateDeals(); };
+	GuardedCall("checking the city's neighbour deals", dedupe);
 }
 
 void GuardDialog::Detach()
@@ -242,6 +801,7 @@ void GuardDialog::Detach()
 		alerts.push_front(*shownAlert);
 	}
 	shownAlert.reset();
+	shownClaimPrompt.reset();
 	closeRequested = false;
 	waitingForGame = false;
 	StopDragging();
@@ -330,16 +890,146 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	std::optional<Warning> warning;
 	std::string newTakeoverPath;
 	std::string newTakeoverMayor;
+	std::string newNeighborConnectionsPath;
+	std::vector<std::pair<int32_t, int32_t>> newNeighborConnectionTiles;
+	std::string newNeighborConnectionsTitle;
+	std::string newNeighborConnectionsText;
+	std::vector<Bridge::NeighborAdvice> newNeighborAdvices;
+	std::vector<PendingDeals> newNeighborDeals;
+	std::string newSavedNeighborsPath;
+	std::vector<std::pair<int32_t, int32_t>> newSavedNeighborTiles;
+	std::string newRemovedConnectionsPath;
+	std::vector<Bridge::Connection> newRemovedConnections;
+	std::vector<std::string> newSyncedHashcodes;
+	std::optional<std::string> newAutosavePath;
+	int32_t newAutosaveMinutes = 0;
+	bool newAutosaveNow = false;
+	std::optional<std::pair<std::string, int32_t>> newRefresh;
 	{
 		std::lock_guard<std::mutex> lock(inboxMutex);
 		warning.swap(pendingWarning);
 		newTakeoverPath.swap(takeoverPath);
 		newTakeoverMayor.swap(takeoverMayor);
+		newNeighborConnectionsPath.swap(neighborConnectionsPath);
+		newNeighborConnectionTiles.swap(neighborConnectionTiles);
+		newNeighborConnectionsTitle.swap(neighborConnectionsTitle);
+		newNeighborConnectionsText.swap(neighborConnectionsText);
+		newNeighborAdvices.swap(neighborAdvices);
+		newNeighborDeals.swap(neighborDeals);
+		newSavedNeighborsPath.swap(savedNeighborsPath);
+		newSavedNeighborTiles.swap(savedNeighborTiles);
+		newRemovedConnectionsPath.swap(removedConnectionsPath);
+		newRemovedConnections.swap(removedConnections);
+		newSyncedHashcodes.swap(syncedHashcodes);
+		newAutosavePath.swap(postedAutosavePath);
+		newAutosaveMinutes = postedAutosaveMinutes;
+		newAutosaveNow = postedAutosaveNow;
+		newRefresh.swap(postedRefresh);
 	}
 
+	reloadedNeighbors.clear();
+
+	// Each in a guard, so a fault in the game's code for one of them skips it instead of crashing the game
 	if (!newTakeoverPath.empty())
 	{
-		TakeOver(newTakeoverPath, newTakeoverMayor);
+		auto takeOver = [&]() { TakeOver(newTakeoverPath, newTakeoverMayor); };
+		GuardedCall("taking over the city", takeOver);
+	}
+
+	if (!newNeighborConnectionTiles.empty())
+	{
+		auto build = [&]() { BuildNeighborConnections(newNeighborConnectionsPath, newNeighborConnectionTiles, newNeighborConnectionsTitle, newNeighborConnectionsText, newNeighborAdvices); };
+		if (!GuardedCall("building the neighbours' connections", build))
+		{
+			syncFailed = true;
+		}
+	}
+
+	// Neighbours whose savegames were replaced, so the open city sees what changed there, eg. a new power plant they could sell
+	// power from. New connections and deals reload them too, below.
+	if (!newSavedNeighborTiles.empty() && IsOpenCity(newSavedNeighborsPath))
+	{
+		auto reload = [&]() { ReloadSavedNeighbors(newSavedNeighborTiles); };
+		GuardedCall("reloading the cities saved by other mayors", reload);
+	}
+
+	// The open city's end of connections its neighbours removed (after the neighbours are reloaded, above)
+	if (!newRemovedConnections.empty())
+	{
+		auto remove = [&]() { RemoveNeighborConnections(newRemovedConnections); };
+		if (!IsOpenCity(newRemovedConnectionsPath) || !GuardedCall("removing the connections the neighbours removed", remove))
+		{
+			syncFailed = true;
+		}
+	}
+
+	// After the connections, since a deal needs one
+	for (const PendingDeals& pending : newNeighborDeals)
+	{
+		auto apply = [&]() { ApplyNeighborDeals(pending); };
+		if (!GuardedCall("adding or cancelling the neighbours' deals", apply))
+		{
+			syncFailed = true;
+		}
+	}
+
+	// Tell the launcher the game now has the server's version of this city, but only if everything that came with it was applied
+	// (the launcher posted all of it before these, in this frame or an earlier one). If anything failed, we stay quiet, so the
+	// launcher keeps treating the game as out of date and the server doesn't throw away changes the game never got.
+	for (const std::string& hashcode : newSyncedHashcodes)
+	{
+		if (syncFailed)
+		{
+			Log::Line("Not telling the launcher the game has the city's copy " + hashcode + ", since what came with it failed or was skipped");
+		}
+		else if (syncedHandler)
+		{
+			syncedHandler(hashcode);
+		}
+	}
+	if (!newSyncedHashcodes.empty())
+	{
+		syncFailed = false;	// what's posted from now on comes before the next one
+	}
+
+	if (newAutosavePath)
+	{
+		// The launcher says so again after each push, which doesn't start the count over, since the save it pushed already did (see CitySaved)
+		if (*newAutosavePath != autosavePath)
+		{
+			autosavePlayed = 0;
+		}
+		autosavePath = *newAutosavePath;
+		autosaveInterval = static_cast<ULONGLONG>((std::max)(newAutosaveMinutes, 0)) * 60 * 1000;
+		autosaveNow = autosaveNow || newAutosaveNow;
+	}
+	Autosave();
+	if (pAutosaveWin && autosaveNoticeHideAt && GetTickCount64() >= autosaveNoticeHideAt)
+	{
+		// Not saved yet, eg. a dialog of the game's was open all this time, so it's put off and comes with the notice again once it can be saved
+		if (autosaveSaveAt)
+		{
+			Log::Line("Putting off the autosave, since the city couldn't be saved while the notice was up");
+			autosaveSaveAt = 0;
+			autosaveNow = true;
+		}
+		HideAutosaveNotice();
+	}
+
+	if (newRefresh)
+	{
+		if (newRefresh->first.empty())
+		{
+			HideRefreshNotice();
+		}
+		else
+		{
+			ShowRefreshNotice(newRefresh->first, newRefresh->second);
+		}
+	}
+	if (pRefreshWin && GetTickCount64() - refreshUpdated >= kRefreshNoticeMaximum)
+	{
+		HideRefreshNotice();
 	}
 
 	// The game's own prompt just after the city opens comes first, since it's modal and in front: the warning waits for
@@ -399,7 +1089,7 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	if (warning)
 	{
 		// The player may have left the city (or opened another) before the launcher answered
-		if (IsSameSavegame(warning->path, warnedPath))
+		if (!warning->claimPrompt && IsSameSavegame(warning->path, warnedPath))
 		{
 			Log::Line("Ignored the launcher's claimed city warning, since the city was already warned about when it opened");
 		}
@@ -443,6 +1133,11 @@ void GuardDialog::Show(const Warning& warning)
 	{
 		instance = kAlertInstance;
 	}
+	else if (warning.claimPrompt)
+	{
+		instance = kClaimInstance;
+		shownClaimPrompt = warning;
+	}
 	cGZPersistResourceKey key(0x00000000, kDialogGroup, instance);
 	cIGZWin* pNewWin = nullptr;
 
@@ -470,7 +1165,7 @@ void GuardDialog::Show(const Warning& warning)
 		pWinGen->SetWinProc(this);
 	}
 
-	if (warning.alert)
+	if (warning.alert || warning.claimPrompt)
 	{
 		SetText(kTitleID, warning.title);
 		ShowOwner(warning.text, kAlertSpare);
@@ -507,15 +1202,36 @@ void GuardDialog::Show(const Warning& warning)
 	{
 		Log::Line("Showing the launcher's alert: " + warning.title);
 	}
+	else if (warning.claimPrompt)
+	{
+		Log::Line("Asking the player whether to claim the city: " + warning.text);
+	}
 	else
 	{
 		Log::Line("Showing the claimed city warning: " + warning.city + " belongs to " + warning.owner);
 	}
 }
 
-// The game's button clicks, and the mouse on the warning, which doesn't reach the map under it, like the chat panel's
+// The game's button clicks, and the mouse on the warning, which doesn't reach the map under it, like the chat panel's.
+// The refresh notice comes here too, for the mouse anywhere over the view while it's shown.
 bool GuardDialog::DoWinProcMessage(cIGZWin* pSender, cGZMessage& msg)
 {
+	// The refresh notice keeps every click, and the rest of the mouse, from the view under it
+	if (pRefreshWin && pSender == pRefreshWin)
+	{
+		switch (msg.dwMessageType)
+		{
+		case kGZWinMessageMouseDownL:
+		case kGZWinMessageMouseUpL:
+		case kGZWinMessageMouseDownR:
+		case kGZWinMessageMouseUpR:
+		case kGZWinMessageMouseWheel:
+		case kGZWinMessageMouseMove:
+			return true;
+		}
+		return false;
+	}
+
 	int32_t x = static_cast<int32_t>(msg.dwData1);
 	int32_t y = static_cast<int32_t>(msg.dwData2);
 
@@ -556,6 +1272,27 @@ bool GuardDialog::DoWinMsg(cIGZWin* pSender, uint32_t dwMessageID, uint32_t data
 
 bool GuardDialog::Click(uint32_t buttonID)
 {
+	// The prompt to claim the city has the warning's buttons, as "Claim it" and "Not now"
+	if (shownClaimPrompt)
+	{
+		switch (buttonID)
+		{
+		case kBackButtonID:
+			Log::Line("The player chose to claim the city, so it's saved now");
+			autosavePath = shownClaimPrompt->path;
+			autosaveInterval = static_cast<ULONGLONG>((std::max)(shownClaimPrompt->minutes, 0)) * 60 * 1000;
+			autosavePlayed = 0;
+			autosaveNow = true;
+			Close();
+			return true;
+		case kStayButtonID:
+			Log::Line("The player chose not to claim the city now");
+			Close();
+			return true;
+		}
+		return false;
+	}
+
 	switch (buttonID)
 	{
 	case kBackButtonID:
@@ -835,11 +1572,678 @@ void GuardDialog::TakeOver(const std::string& path, const std::string& mayor)
 	cISC4AppPtr pApp;
 	cISC4City* pCity = pApp->GetCity();
 
-	// Slot 17, as in upstream gzcom-dll, which declares it void, so its result isn't used. The game keeps text as UTF-8.
+	// The pinned SDK gets this function's return type wrong, so we ignore what it returns. The game keeps text as UTF-8.
 	pCity->SetMayorName(cRZBaseString(mayor.c_str()));
 	renamedPath = path;
 
 	Log::Line("Set the mayor name to " + mayor + " for this takeover");
+}
+
+// SC4 builds a city's side of its neighbours' connections when it loads the city. When the launcher replaced a neighbour's
+// savegame while the city is open, we read the neighbour again from it, then send the game the message Reconcile Edges sends
+// when it's done (see kSC4MessageRegionalCityChanged). That builds the connections the same way as when the city loads.
+// We only send that final message, so the game builds the connections but doesn't change the terrain along the edge, the
+// way Reconcile Edges would beforehand.
+void GuardDialog::BuildNeighborConnections(const std::string& path, const std::vector<std::pair<int32_t, int32_t>>& tiles, const std::string& title, const std::string& text, const std::vector<Bridge::NeighborAdvice>& advices)
+{
+	if (!IsOpenCity(path))
+	{
+		Log::Line("Ignored new neighbour connections for a city that isn't open anymore: " + path);
+		syncFailed = true;
+		return;
+	}
+
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp->GetCity();
+	cISC4Region* pRegion = pApp->GetRegion();
+	if (!pCity->GetEstablished() || !pRegion)
+	{
+		syncFailed = true;
+		return;	// SC4 builds all of them when the city is established
+	}
+
+	// Connections the city was loaded with are already built, so only the advisors tell the player. Only if they all are: new ones
+	// from another neighbour can come in the same frame, and theirs still need building.
+	bool loaded = !advices.empty();
+	for (const Bridge::NeighborAdvice& advice : advices)
+	{
+		if (!advice.loaded)
+		{
+			loaded = false;
+		}
+	}
+	if (!loaded)
+	{
+		for (const std::pair<int32_t, int32_t>& tile : tiles)
+		{
+			if (!ReloadNeighbor(tile.first, tile.second))
+			{
+				syncFailed = true;	// its connections can't be built without it
+			}
+		}
+
+		cIGZMessageServer2Ptr pMsgServ;
+		if (!pMsgServ)
+		{
+			syncFailed = true;
+			return;
+		}
+
+		cRZMessage2Standard message;
+		message.SetType(kSC4MessageRegionalCityChanged);
+		message.SetData1(0);
+		message.SetData2(1);
+		message.SetData3(1);
+		message.AddRef();	// it's a local variable, so its count must never drop to zero, or the game would try to free it
+		pMsgServ->MessageSend(static_cast<cIGZMessage2Standard*>(&message));	// the game reads it as a cIGZMessage2Standard
+
+		Log::Line("Built the open city's end of its neighbours' connections");
+	}
+
+	// The advisors tell the player, like the game's own advice, or a notice does if they can't
+	bool advised = !advices.empty();
+	for (const Bridge::NeighborAdvice& advice : advices)
+	{
+		if (!ShowNeighborAdvice(advice))
+		{
+			advised = false;
+		}
+	}
+	if (!advised && !text.empty())
+	{
+		PostAlert(title, text);
+	}
+}
+
+// Has the advisor for a neighbour's new connections (transportation for roads, highways, rail, subways and monorails, or utilities for power and water) tell the player, with a link
+// that jumps to where one of them comes in and one to the neighbour deals. The advice script shows it when the DLL pushes its event,
+// and fills in the names from the globals set here. Returns false if it couldn't be shown, eg. with an old launcher.
+bool GuardDialog::ShowNeighborAdvice(const Bridge::NeighborAdvice& advice)
+{
+	uint32_t eventID = 0;
+	if (advice.advisor == "transportation")
+	{
+		eventID = kNeighborConnectionTransportationEvent;
+	}
+	else if (advice.advisor == "road")
+	{
+		eventID = kNeighborConnectionRoadEvent;
+	}
+	else if (advice.advisor == "highway")
+	{
+		eventID = kNeighborConnectionHighwayEvent;
+	}
+	else if (advice.advisor == "rail")
+	{
+		eventID = kNeighborConnectionRailEvent;
+	}
+	else if (advice.advisor == "subway")
+	{
+		eventID = kNeighborConnectionSubwayEvent;
+	}
+	else if (advice.advisor == "monorail")
+	{
+		eventID = kNeighborConnectionMonorailEvent;
+	}
+	else if (advice.advisor == "power")
+	{
+		eventID = kNeighborConnectionPowerEvent;
+	}
+	else if (advice.advisor == "water")
+	{
+		eventID = kNeighborConnectionWaterEvent;
+	}
+	else
+	{
+		return false;
+	}
+
+	std::vector<std::pair<std::string, std::string>> globals;
+	globals.emplace_back("sc4mp_neighbor_" + advice.advisor + "_mayor", advice.mayor);
+	globals.emplace_back("sc4mp_neighbor_" + advice.advisor + "_city", advice.city);
+	globals.emplace_back("sc4mp_neighbor_" + advice.advisor + "_networks", advice.networks);
+
+	// The middle of the cell (the game's own subjects are in cells, not meters)
+	return PushAdvice(advice.advisor, eventID, globals, true, advice.cellX + 0.5f, advice.cellZ + 0.5f);
+}
+
+// Pushes the advice script's event `eventID` (ui/NeighborAdvice.lua) after setting the Lua `globals` its text uses, with the location its
+// go-to link jumps to, if it has one. A neighbour saving again and again shouldn't bring up an advisor every time, so each kind of advice
+// (`key`) waits a while (kAdviceCooldown) before it's shown again.
+// Returns false only if the advice couldn't be pushed. It returns true even when it skipped the advice because of that wait, since the
+// player was just told about the same kind of change; that's why no fallback alert appears then. `pShown`, if given, is set to whether
+// it was really pushed this time, not skipped.
+bool GuardDialog::PushAdvice(const std::string& key, uint32_t eventID, const std::vector<std::pair<std::string, std::string>>& globals, bool hasLocation, float x, float z, bool* pShown)
+{
+	if (pShown)
+	{
+		*pShown = false;
+	}
+
+	ULONGLONG now = GetTickCount64();
+	std::map<std::string, ULONGLONG>::iterator last = lastAdviceTimes.find(key);
+	if (last != lastAdviceTimes.end() && now - last->second < kAdviceCooldown)
+	{
+		Log::Line("Skipped the " + key + " advice, which was shown less than " + std::to_string(kAdviceCooldown / 1000) + " seconds ago");
+		return true;
+	}
+
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp->GetCity();
+	cISC4AdvisorSystem* pAdvisorSystem = pCity->GetAdvisorSystem();
+	if (!pAdvisorSystem)
+	{
+		return false;
+	}
+	cISCLua* pLua = pAdvisorSystem->GetScriptingContext();
+	if (!pLua)
+	{
+		return false;
+	}
+
+	// SetGlobalValue doesn't set Lua globals the text can use, so they're set in its Lua directly
+	for (const std::pair<std::string, std::string>& global : globals)
+	{
+		pLua->PushString(global.second.c_str());
+		pLua->SetGlobal(global.first.c_str());
+	}
+
+	cRZAutoRefCount<cISC4AdviceSubject> pSubject;
+	if (hasLocation && RZGetCOMDllDirector()->GZCOM()->GetClassObject(kSC4AdviceSubjectClassID, kSC4AdviceSubjectIID, pSubject.AsPPVoid()))
+	{
+		pSubject->SetLocation(x, z);
+	}
+
+	bool pushed = pAdvisorSystem->PushEvent(static_cast<int32_t>(eventID), pSubject);
+	Log::Line("Pushed the " + key + " advice: " + std::to_string(pushed));
+	if (pushed)
+	{
+		lastAdviceTimes[key] = now;
+	}
+	if (pShown)
+	{
+		*pShown = pushed;
+	}
+	return pushed;
+}
+
+// Neighbours whose savegames were replaced, so the open city sees what changed there, eg. a new power plant they could sell power from
+void GuardDialog::ReloadSavedNeighbors(const std::vector<std::pair<int32_t, int32_t>>& tiles)
+{
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp->GetCity();
+	if (pCity && pCity->GetEstablished())
+	{
+		for (const std::pair<int32_t, int32_t>& tile : tiles)
+		{
+			ReloadNeighbor(tile.first, tile.second);
+		}
+		cISC4NeighborsSimulator* pSimulator = GetNeighborsSimulator(pCity);
+		if (pSimulator)
+		{
+			pSimulator->UpdateCommodityStats(pCity);	// what the city could buy or sell from its neighbours, as the game works out every month
+		}
+		Log::Line("Reloaded " + std::to_string(tiles.size()) + " cities saved by other mayors");
+	}
+}
+
+// Removes the open city's end of connections its neighbours removed
+void GuardDialog::RemoveNeighborConnections(const std::vector<Bridge::Connection>& connections)
+{
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp->GetCity();
+	cISC4NeighborsSimulator* pSimulator = nullptr;
+	if (pCity && pCity->GetEstablished())
+	{
+		pSimulator = GetNeighborsSimulator(pCity);
+	}
+	if (pSimulator)
+	{
+		for (const Bridge::Connection& connection : connections)
+		{
+			if (pSimulator->HasConnection(connection.type, connection.x, connection.z))
+			{
+				pSimulator->DeleteConnection(connection.type, connection.x, connection.z);
+				Log::Line("Removed the connection " + std::to_string(connection.type) + " at " + std::to_string(connection.x) + ", " + std::to_string(connection.z));
+			}
+			else
+			{
+				Log::Line("No connection " + std::to_string(connection.type) + " at " + std::to_string(connection.x) + ", " + std::to_string(connection.z) + " to remove");
+			}
+		}
+	}
+	else
+	{
+		syncFailed = true;
+	}
+}
+
+// Adds the deals a neighbour made with the open city, and cancels the ones it cancelled, as the game does when the city loads: it reloads
+// the neighbour from its savegame, then copies its deals with this city from this city's side. Then the utilities advisor tells the
+// player, or a notice does if it can't. Deals the city was loaded with are already there, so then only the advisor speaks.
+void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
+{
+	if (!IsOpenCity(pending.path))
+	{
+		Log::Line("Ignored neighbour deals for a city that isn't open anymore: " + pending.path);
+		syncFailed = true;
+		return;
+	}
+
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp->GetCity();
+	if (!pCity->GetEstablished())
+	{
+		syncFailed = true;
+		return;
+	}
+
+	const Bridge::NeighborDeals& deals = pending.deals;
+
+	// The deals this adds, which the advice's Decline link may cancel. Ones the city was loaded with came with it, so they're the
+	// neighbour's new deals as they are.
+	std::vector<int32_t> addedTypes;
+	if (deals.loaded)
+	{
+		addedTypes = deals.added;
+	}
+
+	if (!deals.loaded)
+	{
+		cISC4NeighborsSimulator* pSimulator = GetNeighborsSimulator(pCity);
+		if (!pSimulator || !ReloadNeighbor(pending.x, pending.z))
+		{
+			syncFailed = true;
+			return;
+		}
+
+		// The deals the open city has with that neighbour, by type. Not those that were cancelled or ran out, which a new deal of the
+		// same type replaces.
+		std::vector<int32_t> existing;
+		int32_t cancelled = 0;
+		{
+			SC4List<cISC4NeighborDeal*> cityDeals;
+			pSimulator->FindDealsAll(cityDeals);
+			cityDeals.ForEach([&](cISC4NeighborDeal*& pDeal)
+			{
+				if (!pDeal || pDeal->CheckFlagsOr(kDealEndedFlags))
+				{
+					return;
+				}
+				int32_t otherX = 0;
+				int32_t otherZ = 0;
+				pDeal->GetRegionCellOnOtherSideOfConnection(otherX, otherZ);
+				if (!IsInCity(otherX, otherZ, pending.x, pending.z, deals.neighborSize))
+				{
+					return;
+				}
+				if (std::find(deals.removed.begin(), deals.removed.end(), pDeal->GetType()) != deals.removed.end())
+				{
+					pDeal->Cancel();
+					cancelled++;
+				}
+				else
+				{
+					existing.push_back(pDeal->GetType());
+				}
+			});
+		}
+
+		// The neighbour's deals with the open city, from the open city's side, that it doesn't have yet. The neighbour comes from the
+		// simulator's list of adjacent cities, since the pinned gzcom-dll's Region::GetCity doesn't return a regional city.
+		int32_t added = 0;
+		SC4List<cISC4RegionalCity*> cities;
+		pSimulator->GetAdjacentCities(cities, false);
+		cities.ForEach([&](cISC4RegionalCity*& pNeighbor)
+		{
+			int32_t neighborX = 0;
+			int32_t neighborZ = 0;
+			if (!pNeighbor || !pNeighbor->GetPosition(neighborX, neighborZ))
+			{
+				return;
+			}
+			if (neighborX != pending.x || neighborZ != pending.z)
+			{
+				return;
+			}
+			pNeighbor->UpdateLocalDeals();	// as the game does before reading them when the city loads
+
+			// The pinned gzcom-dll says GetLocalDeals takes a std::list, but the game really fills in its own kind of list, which
+			// SC4List matches. Either way the game only gets the list's address, so we can hand it our SC4List.
+			SC4List<cISC4NeighborDeal*> neighborDeals;
+			pNeighbor->GetLocalDeals(reinterpret_cast<std::list<cISC4NeighborDeal*>&>(neighborDeals));
+			neighborDeals.ForEach([&](cISC4NeighborDeal*& pNeighborDeal)
+			{
+				cISC4NeighborDeal* pDeal = nullptr;
+				if (!pNeighborDeal || !pNeighborDeal->Clone(&pDeal, false) || !pDeal)
+				{
+					return;
+				}
+
+				int32_t cityX = 0;
+				int32_t cityZ = 0;
+				int32_t otherX = 0;
+				int32_t otherZ = 0;
+				pDeal->GetRegionCellOnCitySideOfConnection(cityX, cityZ);
+				pDeal->GetRegionCellOnOtherSideOfConnection(otherX, otherZ);
+				int32_t type = pDeal->GetType();
+				bool wanted = std::find(deals.added.begin(), deals.added.end(), type) != deals.added.end();
+				bool known = std::find(existing.begin(), existing.end(), type) != existing.end();
+
+				// The game's own lookup too, by type and city, whichever end of the connection its deal has, so a deal the open city
+				// already has (eg. one its mayor made) is never added again
+				SC4List<cISC4NeighborDeal*> sameDeals;
+				pSimulator->FindDeals(type, pNeighbor, sameDeals);
+				sameDeals.ForEach([&](cISC4NeighborDeal*& pSameDeal)
+				{
+					if (pSameDeal && !pSameDeal->CheckFlagsOr(kDealEndedFlags))
+					{
+						if (wanted && !known)
+						{
+							Log::Line("The open city already has the neighbour's deal " + std::to_string(type) + ", so it isn't added again");
+						}
+						known = true;
+					}
+				});
+
+				if (IsInCity(cityX, cityZ, deals.cityX, deals.cityZ, deals.citySize) && IsInCity(otherX, otherZ, pending.x, pending.z, deals.neighborSize) && wanted && !known)
+				{
+					ShiftDealDates(pCity, pDeal);
+					pSimulator->AddDeal(pDeal);
+					existing.push_back(type);
+					addedTypes.push_back(type);
+					added++;
+				}
+				pDeal->Release();
+			});
+		});
+
+		pSimulator->MarkDealsDirty();
+		Log::Line("Added " + std::to_string(added) + " and cancelled " + std::to_string(cancelled) + " deals with the neighbour at " + std::to_string(pending.x) + ", " + std::to_string(pending.z));
+	}
+
+	CancelDuplicateDeals();
+
+	bool advised = true;
+	if (!deals.added.empty())
+	{
+		RegisterAdviceCommands();
+
+		std::vector<std::pair<std::string, std::string>> globals;
+		globals.emplace_back("sc4mp_neighbor_deals_added_mayor", deals.mayor);
+		globals.emplace_back("sc4mp_neighbor_deals_added_city", deals.city);
+		globals.emplace_back("sc4mp_neighbor_deals_added", deals.addedText);
+		bool shown = false;
+		advised = PushAdvice("deals added", kNeighborDealAddedEvent, globals, false, 0, 0, &shown) && advised;
+
+		// The deals the advice's Decline link cancels, only once it's really shown: skipped (eg. another neighbour's was just shown),
+		// the advice on screen is still about the deals before, and its Decline must not cancel these
+		if (shown)
+		{
+			declinableDealsX = pending.x;
+			declinableDealsSize = deals.neighborSize;
+			declinableDealsZ = pending.z;
+			declinableDeals = addedTypes;	// not the ones the city already had (eg. its mayor made the same deal), which Decline must not cancel
+		}
+	}
+	if (!deals.removed.empty())
+	{
+		std::vector<std::pair<std::string, std::string>> globals;
+		globals.emplace_back("sc4mp_neighbor_deals_removed_mayor", deals.mayor);
+		globals.emplace_back("sc4mp_neighbor_deals_removed_city", deals.city);
+		globals.emplace_back("sc4mp_neighbor_deals_removed", deals.removedText);
+		advised = PushAdvice("deals removed", kNeighborDealRemovedEvent, globals, false, 0, 0) && advised;
+	}
+	if (!advised && !pending.text.empty())
+	{
+		PostAlert(pending.title, pending.text);
+	}
+}
+
+// Cancels all but the first of the open city's deals of one type with one neighbour, which the game would show as two line items (eg. two
+// for buying power from the same city). The launcher reads a city's deals as one of each type, so the neighbour keeps its deal.
+void GuardDialog::CancelDuplicateDeals()
+{
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp->GetCity();
+	if (!pCity || !pCity->GetEstablished())
+	{
+		return;
+	}
+	cISC4NeighborsSimulator* pSimulator = GetNeighborsSimulator(pCity);
+	if (!pSimulator)
+	{
+		return;
+	}
+
+	// The types of the deals the city has
+	std::vector<int32_t> types;
+	{
+		SC4List<cISC4NeighborDeal*> cityDeals;
+		pSimulator->FindDealsAll(cityDeals);
+		cityDeals.ForEach([&](cISC4NeighborDeal*& pDeal)
+		{
+			if (pDeal && std::find(types.begin(), types.end(), pDeal->GetType()) == types.end())
+			{
+				types.push_back(pDeal->GetType());
+			}
+		});
+	}
+
+	// Each neighbour's deals of each type, by the game's own lookup, whichever end of the connection the deal has
+	int32_t cancelled = 0;
+	SC4List<cISC4RegionalCity*> cities;
+	pSimulator->GetAdjacentCities(cities, false);
+	cities.ForEach([&](cISC4RegionalCity*& pNeighbor)
+	{
+		if (!pNeighbor)
+		{
+			return;
+		}
+		for (int32_t type : types)
+		{
+			bool kept = false;
+			SC4List<cISC4NeighborDeal*> sameDeals;
+			pSimulator->FindDeals(type, pNeighbor, sameDeals);
+			sameDeals.ForEach([&](cISC4NeighborDeal*& pDeal)
+			{
+				if (!pDeal || pDeal->CheckFlagsOr(kDealEndedFlags))
+				{
+					return;
+				}
+				if (!kept)
+				{
+					kept = true;
+					return;
+				}
+				int32_t neighborX = 0;
+				int32_t neighborZ = 0;
+				pNeighbor->GetPosition(neighborX, neighborZ);
+				Log::Line("Cancelled the open city's second deal " + std::to_string(type) + " with the neighbour at " + std::to_string(neighborX) + ", " + std::to_string(neighborZ));
+				pDeal->Cancel();
+				cancelled++;
+			});
+		}
+	});
+
+	if (cancelled > 0)
+	{
+		pSimulator->MarkDealsDirty();
+	}
+}
+
+// Adds the advice script's command for declining deals to the open city's advisor system, once per city
+void GuardDialog::RegisterAdviceCommands()
+{
+	cISC4AppPtr pApp;
+	cISC4AdvisorSystem* pAdvisorSystem = pApp->GetCity()->GetAdvisorSystem();
+	if (!pAdvisorSystem || pAdvisorSystem == registeredAdvisorSystem)
+	{
+		return;
+	}
+
+	SCLuaUtil::RegisterLuaFunctionStatus status = SCLuaUtil::RegisterLuaFunction(pAdvisorSystem, "game", "sc4mp_decline_deals", DeclineNeighborDealsCommand);
+	Log::Line("Registered game.sc4mp_decline_deals: " + std::to_string(static_cast<int32_t>(status)));
+	if (status == SCLuaUtil::RegisterLuaFunctionStatus::Ok)
+	{
+		registeredAdvisorSystem = pAdvisorSystem;
+	}
+}
+
+// Cancels the deals the last new deal advice was about, when the player clicks its Decline link. It's an ordinary cancellation, so it's
+// final when the city is saved, and the other mayor hears about it then.
+void GuardDialog::DeclineNeighborDeals()
+{
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp->GetCity();
+	if (!pCity)
+	{
+		return;
+	}
+	cISC4NeighborsSimulator* pSimulator = GetNeighborsSimulator(pCity);
+	if (!pSimulator)
+	{
+		return;
+	}
+
+	int32_t cancelled = 0;
+	{
+		SC4List<cISC4NeighborDeal*> cityDeals;
+		pSimulator->FindDealsAll(cityDeals);
+		cityDeals.ForEach([&](cISC4NeighborDeal*& pDeal)
+		{
+			if (!pDeal)
+			{
+				return;
+			}
+			int32_t otherX = 0;
+			int32_t otherZ = 0;
+			pDeal->GetRegionCellOnOtherSideOfConnection(otherX, otherZ);
+			if (pDeal->CheckFlagsOr(kDealEndedFlags))
+			{
+				return;	// already over
+			}
+			if (IsInCity(otherX, otherZ, declinableDealsX, declinableDealsZ, declinableDealsSize) && std::find(declinableDeals.begin(), declinableDeals.end(), pDeal->GetType()) != declinableDeals.end())
+			{
+				pDeal->Cancel();
+				cancelled++;
+			}
+		});
+	}
+	pSimulator->MarkDealsDirty();
+	declinableDeals.clear();
+	Log::Line("Declined " + std::to_string(cancelled) + " deals with the neighbour at " + std::to_string(declinableDealsX) + ", " + std::to_string(declinableDealsZ));
+}
+
+// Moves a copied deal's dates by the days between the neighbour's game and this one, as the game does when the city loads, since
+// the neighbour's game may be months or years ahead or behind
+void GuardDialog::ShiftDealDates(cISC4City* pCity, cISC4NeighborDeal* pDeal)
+{
+	cISC4Simulator* pSimulator = pCity->GetSimulator();
+	if (!pSimulator)
+	{
+		return;
+	}
+	cIGZDate* pNow = pSimulator->GetSimDate();
+	cIGZDate* pDate = nullptr;
+	if (!pNow || !pNow->Clone(&pDate) || !pDate)
+	{
+		return;
+	}
+
+	pDeal->GetCurrentDate(*pDate);
+	int64_t delta = static_cast<int64_t>(pNow->DayNumber()) - static_cast<int64_t>(pDate->DayNumber());
+
+	pDeal->GetStartDate(*pDate);
+	pDate->Set(static_cast<uint32_t>(pDate->DayNumber() + delta));
+	pDeal->SetStartDate(*pDate);
+	pDeal->GetExpirationDate(*pDate);
+	pDate->Set(static_cast<uint32_t>(pDate->DayNumber() + delta));
+	pDeal->SetExpirationDate(*pDate);
+	pDeal->GetSuspensionDate(*pDate);
+	pDate->Set(static_cast<uint32_t>(pDate->DayNumber() + delta));
+	pDeal->SetSuspensionDate(*pDate);
+	pDeal->SetCurrentDate(*pNow);
+
+	pDate->Release();
+}
+
+// Reloads the open city's neighbour at tile `x`, `z` from its savegame, which the launcher replaced. Returns false if the region has no
+// city there (eg. it was founded after the region was loaded). Once per frame: its new connections, its deals and its savegame may all
+// come in the same frame, and each would reload it again, so the others get the first one's result.
+bool GuardDialog::ReloadNeighbor(int32_t x, int32_t z)
+{
+	std::map<std::pair<int32_t, int32_t>, bool>::iterator reloaded = reloadedNeighbors.find(std::make_pair(x, z));
+	if (reloaded != reloadedNeighbors.end())
+	{
+		return reloaded->second;
+	}
+	reloadedNeighbors[std::make_pair(x, z)] = false;	// until it's reloaded, also if reloading it faults
+
+	cISC4AppPtr pApp;
+	cISC4Region* pRegion = pApp->GetRegion();
+	if (!pRegion)
+	{
+		return false;
+	}
+
+	// Only a city adjacent to the open one, which the neighbours simulator's list never has the open city in. Never the open city
+	// itself: the game would shut down and delete its regional city while the city still uses it, and crash when it next saves.
+	cISC4City* pCity = pApp->GetCity();
+	cISC4NeighborsSimulator* pSimulator = nullptr;
+	if (pCity)
+	{
+		pSimulator = GetNeighborsSimulator(pCity);
+	}
+	if (!pSimulator)
+	{
+		return false;
+	}
+	bool adjacent = false;
+	{
+		SC4List<cISC4RegionalCity*> cities;
+		pSimulator->GetAdjacentCities(cities, true);
+		cities.ForEach([&](cISC4RegionalCity*& pAdjacent)
+		{
+			int32_t adjacentX = 0;
+			int32_t adjacentZ = 0;
+			if (pAdjacent && pAdjacent->GetPosition(adjacentX, adjacentZ) && adjacentX == x && adjacentZ == z)
+			{
+				adjacent = true;
+			}
+		});
+	}
+	if (!adjacent)
+	{
+		Log::Line("Not reloading the city at " + std::to_string(x) + ", " + std::to_string(z) + ", since it isn't a neighbour of the open city");
+		return false;
+	}
+
+	// The pinned gzcom-dll says GetCity returns a cISC4RegionalCity*, but the game really returns the region's own reference to the
+	// city, and its ReloadCity takes that same kind of reference. We never use the pointer ourselves: we only hand the pointer the
+	// region gave us straight back to the region, so its real type doesn't matter here. This was checked in game.
+	cISC4RegionalCity* pNeighbor = pRegion->GetCity(static_cast<uint32_t>(x), static_cast<uint32_t>(z));
+	if (!pNeighbor)
+	{
+		Log::Line("Unable to find the neighbour at " + std::to_string(x) + ", " + std::to_string(z));
+		return false;
+	}
+	pRegion->ReloadCity(pNeighbor);	// returns nothing in the game, whatever the pinned header says
+
+	// The game takes the city out of the region before reading its savegame again, and leaves it out if it can't read it
+	if (!pRegion->GetCity(static_cast<uint32_t>(x), static_cast<uint32_t>(z)))
+	{
+		Log::Line("The neighbour at " + std::to_string(x) + ", " + std::to_string(z) + " couldn't be read back after reloading it, so it's missing from the region");
+		return false;
+	}
+	Log::Line("Reloaded the neighbour at " + std::to_string(x) + ", " + std::to_string(z));
+	reloadedNeighbors[std::make_pair(x, z)] = true;
+	return true;
+}
+
+bool GuardDialog::IsInCity(int32_t x, int32_t z, int32_t cityX, int32_t cityZ, int32_t size)
+{
+	return x >= cityX && x < cityX + size && z >= cityZ && z < cityZ + size;
 }
 
 // Whether the city saved at `path` is the one open in game

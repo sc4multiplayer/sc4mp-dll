@@ -3,6 +3,7 @@
 #include "ChatPanel.h"
 #include "GuardDialog.h"
 #include "Json.h"
+#include "CrashGuard.h"
 #include "Log.h"
 #include "Text.h"
 
@@ -72,6 +73,7 @@ public:
 	bool OnStart(cIGZCOM* pCOM)
 	{
 		Log::Line("SC4MP DLL " PLUGIN_VERSION_STR " started");
+		CrashGuard::Install();
 
 		cIGZFrameWork* const pFramework = pCOM->FrameWork();
 
@@ -115,16 +117,54 @@ public:
 		bridge.SetStatusHandler([this](const std::string& state, const std::string& text) { chat.PostStatus(state, text); });
 		bridge.SetServerHandler([this](const std::string& name) { chat.PostServerName(name); });
 		bridge.SetProgressHandler([this](const std::string& text) { chat.PostProgress(text); });
+		bridge.SetRefreshHandler([this](const std::string& text, int32_t percent) { guard.PostRefresh(text, percent); });
 		bridge.SetGuardHandler([this](const std::string& owner, const std::string& city, const std::string& path) { guard.Post(owner, city, path); });
 		bridge.SetAlertHandler([this](const std::string& title, const std::string& text) { guard.PostAlert(title, text); });
 		bridge.SetClaimHandler([this](bool reset, const std::string& owner, const std::string& city, const std::string& path) { guard.PostClaim(reset, owner, city, path); });
 		bridge.SetTakeoverHandler([this](const std::string& path, const std::string& mayor) { guard.PostTakeover(path, mayor); });
+		bridge.SetNeighborConnectionsHandler([this](const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborAdvice& advice)
+		{
+			guard.PostNeighborConnections(path, x, z, title, text, advice);
+			if (!text.empty())
+			{
+				chat.Post(text, false);
+			}
+		});
+		bridge.SetNeighborConnectionsRemovedHandler([this](const std::string& path, int32_t x, int32_t z, const std::string& text, const std::vector<Bridge::Connection>& connections)
+		{
+			guard.PostNeighborConnectionsRemoved(path, x, z, connections);
+			if (!text.empty())
+			{
+				chat.Post(text, false);
+			}
+		});
+		bridge.SetSyncedHandler([this](const std::string& hashcode) { guard.PostSynced(hashcode); });
+		guard.SetSyncedHandler([this](const std::string& hashcode)
+		{
+			JsonWriter message;
+			message.Add("type", "synced");
+			message.Add("hashcode", hashcode);
+			bridge.Send(message);
+		});
+		bridge.SetNeighborSavedHandler([this](const std::string& path, int32_t x, int32_t z) { guard.PostNeighborSaved(path, x, z); });
+		bridge.SetNeighborDealsHandler([this](const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborDeals& deals)
+		{
+			guard.PostNeighborDeals(path, x, z, title, text, deals);
+			if (!text.empty())
+			{
+				chat.Post(text, false);
+			}
+		});
+		bridge.SetAutosaveHandler([this](const std::string& path, int32_t minutes, bool now) { guard.PostAutosave(path, minutes, now); });
+		bridge.SetClaimPromptHandler([this](const std::string& path, const std::string& title, const std::string& text, int32_t minutes) { guard.PostClaimPrompt(path, title, text, minutes); });
+		guard.SetAutosavingHandler([this]() { chat.PostProgress("Autosaving..."); });	// the last line of the chat until the launcher has pushed it
 
 		// Without the launcher, saves don't reach the server, so say so in the panel's status, in chat and in an alert. The launcher
 		// sends its status again if it connects again.
 		bridge.SetLostHandler([this]()
 		{
 			chat.PostStatus("disconnected", "Launcher closed");
+			guard.PostRefresh(std::string(), -1);	// a refresh it was doing is over
 			chat.Post("The SC4MP Launcher closed, so your saves won't reach the server.", false, std::string(), "[206,52,52]");
 			guard.PostAlert(
 				"Launcher closed",
@@ -188,12 +228,16 @@ public:
 			break;
 		case kSC4MessagePreSave:
 			SendCityEvent("pre_save", "Saving city");
+			guard.CitySaving();
 			break;
 		case kSC4MessagePostSave:
 			SendCityEvent("saved", "Saved city");
+			guard.CitySaved();
 			break;
 		case kSC4MessagePreCityShutdown:
 			guard.Detach();
+			guard.HideAutosaveNotice();
+			guard.HideRefreshNotice();
 			chat.Detach();
 			SendCityEvent("city_exited", "Exiting city");
 			break;
@@ -202,6 +246,7 @@ public:
 			chat.Attach(GetSC4AppChild(kGZWin_SC4WinRegionScreen), true);
 			break;
 		case kSC4MessagePreRegionShutdown:
+			guard.HideRefreshNotice();	// it's in the region view, which the game is about to free
 			chat.Detach();
 			break;
 		case kGZMessageCheatIssued:

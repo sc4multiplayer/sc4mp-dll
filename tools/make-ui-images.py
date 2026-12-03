@@ -39,6 +39,10 @@ CHIP_BUTTON_SIZE = 50
 HINT_SIZE = (84, 18)
 STATUS_SIZE = 14
 TITLE_BUTTON_SIZE = (22, 20)	# like the game's
+AUTOSAVE_SIZE = (168, 38)	# must match ui/AutosaveDialog.ui
+REFRESH_SIZE = (320, 58)	# must match ui/RefreshDialog.ui
+REFRESH_BAR = (16, 34, 304, 42)	# the progress bar's area when full (ui/RefreshDialog.ui starts it with no width); its track is drawn on the plate
+REFRESH_BAR_IMAGE_WIDTH = 4	# the narrowest the bar is drawn (see GuardDialog.cpp's kRefreshBarMinimumWidth)
 
 STATES = ("disabled", "normal", "pressed", "hover")
 
@@ -165,6 +169,45 @@ def draw_hint():
 	return finish(image)
 
 
+def draw_autosave_notice(size=AUTOSAVE_SIZE):
+	"""Draws the background of the autosave notice: a small flat steel plate like the game's panels, with a soft shadow,
+	which the "Autosaving..." text is on. The refresh notice's is the same at its `size`."""
+
+	width, height = size
+	image = Image.new("RGBA", (width * SCALE, height * SCALE))
+
+	shadow = Image.new("RGBA", image.size)
+	ImageDraw.Draw(shadow).rounded_rectangle(scaled(2, 3, width - 1, height - 1), 6 * SCALE, fill=(0, 0, 0, 110))
+	image.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(1.5 * SCALE)))
+
+	plate = Image.new("RGBA", image.size, STEEL + (255,))
+	mask = Image.new("L", image.size, 0)
+	ImageDraw.Draw(mask).rounded_rectangle(scaled(0, 0, width - 3, height - 4), 6 * SCALE, fill=255)
+	plate.putalpha(mask)
+	image.alpha_composite(plate)
+	ImageDraw.Draw(image).rounded_rectangle(scaled(0, 0, width - 3, height - 4), 6 * SCALE, outline=OUTLINE + (255,), width=SCALE)
+	return finish(image)
+
+
+def draw_refresh_notice():
+	"""Draws the background of the region refresh notice: the autosave notice's plate, bigger, with an inset track under the
+	progress bar, so the part still to come shows like in the launcher's refresh window."""
+
+	image = draw_autosave_notice(REFRESH_SIZE)
+	left, top, right, bottom = REFRESH_BAR
+	ImageDraw.Draw(image).rectangle((left - 1, top - 1, right, bottom), fill=INSET + (255,), outline=OUTLINE + (255,))
+	return image
+
+
+def draw_refresh_bar():
+	"""Draws the region refresh notice's progress bar, a flat blue strip whose width the DLL sets to how far the refresh is. It's only a
+	few pixels wide and the game stretches it to the bar's width: drawn into a bar narrower than itself, the game put it to the left of
+	the notice."""
+
+	left, top, right, bottom = REFRESH_BAR
+	return Image.new("RGBA", (REFRESH_BAR_IMAGE_WIDTH, bottom - top), BLUE + (255,))
+
+
 def draw_title_button(draw_icon):
 	"""Draws a small title bar button's four frames, like the game's up, down and close buttons ({46a006b0,144161e0},
 	144161e2 and 144161f9): a light rim around a see-through dark square, with a light icon. `draw_icon(draw, cx, cy, colour)`
@@ -247,6 +290,9 @@ def make_images():
 		"chat-count.png": draw_count_bubble(),
 		"chat-hint.png": draw_hint(),
 		"status-tip.png": draw_status_tip(),
+		"autosave-notice.png": draw_autosave_notice(),
+		"refresh-notice.png": draw_refresh_notice(),
+		"refresh-bar.png": draw_refresh_bar(),
 		"status-saved.png": draw_status(GREEN, "check"),
 		"status-saving.png": draw_status(BLUE, "hourglass"),
 		"status-failed.png": draw_status(RED, "cross"),

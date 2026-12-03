@@ -1,4 +1,4 @@
-"""Packs the SC4MP UI scripts in `ui` and their images in `ui/images` into `sc4mp-dll-ui.dat`, which goes in the Plugins folder with `sc4mp.dll`.
+"""Packs the SC4MP UI scripts in `ui`, their images in `ui/images` and the advice script into `sc4mp-dll-ui.dat`, which goes in the Plugins folder with `sc4mp.dll`.
 
 The game reads UI scripts (type 0) from any DBPF file in Plugins, so the DLL can create windows from them by group and instance (see `ChatPanel.cpp`). The files are stored uncompressed, which SimCity 4 reads fine.
 The scripts use the images as `image={46a006b0,<instance>}`, like the game's own UI images and the launcher's `sc4mp-ui.dat`. The images are drawn by `make-ui-images.py`.
@@ -6,6 +6,7 @@ The scripts use the images as `image={46a006b0,<instance>}`, like the game's own
 Usage: python tools/make-ui-dat.py [output.dat]
 """
 
+import re
 import struct
 import sys
 import time
@@ -16,6 +17,9 @@ UI_FILES = {
 	"ChatPanel.ui": (0xC0E6A1C5, 0x1A9F3B21),
 	"GuardDialog.ui": (0xC0E6A1C5, 0x5D2C7E43),
 	"AlertDialog.ui": (0xC0E6A1C5, 0x5D2C7E44),
+	"AutosaveDialog.ui": (0xC0E6A1C5, 0x5D2C7E45),
+	"ClaimDialog.ui": (0xC0E6A1C5, 0x5D2C7E46),
+	"RefreshDialog.ui": (0xC0E6A1C5, 0x5D2C7E47),
 }
 
 UI_TYPE = 0x00000000
@@ -31,6 +35,9 @@ IMAGE_FILES = {
 	"chat-count.png": 0x4D2E7A26,
 	"chat-hint.png": 0x4D2E7A27,
 	"status-tip.png": 0x5C3B8E21,
+	"autosave-notice.png": 0x6A4F1D93,
+	"refresh-notice.png": 0x2E81B7C3,
+	"refresh-bar.png": 0x2E81B7C4,
 	"status-saved.png": 0xEB0C124A,
 	"status-saving.png": 0x8ED6ED86,
 	"status-failed.png": 0x8E5FC42E,
@@ -42,6 +49,20 @@ IMAGE_FILES = {
 
 IMAGE_TYPE = 0x856DDBAC
 IMAGE_GROUP = 0x46A006B0
+
+# File name in `ui` -> instance. They're Lua scripts in the game's advice group, which the game runs when it starts if they begin
+# with a package signature. The instance is random, so it doesn't clash with the game's or other plugins' scripts.
+LUA_FILES = {
+	"NeighborAdvice.lua": 0x77044A79,
+}
+
+LUA_TYPE = 0xCA63E2A3
+LUA_GROUP = 0x4A5E8EF6
+
+# The scripts' texts, `[[text@<instance> <text>]]`, also go in the game's text database, in its advice texts' group, since the game
+# looks them up there and shows an error for those it can't find. The instances are random, so they don't clash with the game's.
+LTEXT_TYPE = 0x2026960B
+LTEXT_GROUP = 0x6A231EA4
 
 
 def make_dbpf(entries):
@@ -75,6 +96,14 @@ def main():
 
 	for name, instance in IMAGE_FILES.items():
 		entries.append((IMAGE_TYPE, IMAGE_GROUP, instance, (root / "ui" / "images" / name).read_bytes()))
+
+	for name, instance in LUA_FILES.items():
+		text = (root / "ui" / name).read_text(encoding="utf-8").replace("\r\n", "\n").replace("\n", "\r\n")
+		entries.append((LUA_TYPE, LUA_GROUP, instance, text.encode("utf-8")))
+
+		# The game's text format: the length in characters, 0x1000, then UTF-16
+		for text_instance, string in re.findall(r"\[\[text@([0-9a-fA-F]{8}) (.*?)\]\]", text, re.DOTALL):
+			entries.append((LTEXT_TYPE, LTEXT_GROUP, int(text_instance, 16), struct.pack("<2H", len(string), 0x1000) + string.encode("utf-16-le")))
 
 	output.write_bytes(make_dbpf(entries))
 	print(f"Wrote {output}")
