@@ -2360,7 +2360,7 @@ void ChatPanel::HideUnderBudgetPanel()
 		return;
 	}
 
-	Log::Line("Showed the chat panel again");
+	Log::Line("Stopped hiding the chat under the budget panel");
 	if (!uiHidden)
 	{
 		pWin->ShowWindow();
