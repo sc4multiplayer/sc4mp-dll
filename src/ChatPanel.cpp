@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <ctime>
 #include <iterator>
 #include <vector>
 
@@ -457,11 +458,11 @@ void ChatPanel::StartTyping()
 	TakeFocus();
 }
 
-void ChatPanel::Post(const std::string& text, bool history, const std::string& name, const std::string& color, bool own)
+void ChatPanel::Post(const std::string& text, bool history, const std::string& name, const std::string& color, bool own, int64_t time)
 {
 	std::lock_guard<std::mutex> lock(inboxMutex);
 
-	inbox.push_back(Notice{ text, history, name, color, own });
+	inbox.push_back(Notice{ text, history, name, color, own, time });
 	while (inbox.size() > kMaxInbox)
 	{
 		inbox.pop_front();
@@ -1558,6 +1559,11 @@ void ChatPanel::WrapNotice(const Notice& notice)
 		resultColor = FindNearestColor(notice.color, kResultColors, kResultColorCount);
 	}
 
+	if (notice.time > 0)
+	{
+		AddDayDivider(notice.time);
+	}
+
 	std::string namePrefix = notice.name + ":";
 	bool first = true;
 
@@ -1617,10 +1623,71 @@ void ChatPanel::WrapNotice(const Notice& notice)
 	}
 }
 
+// Adds a grey divider row with the day ("Today", "Yesterday", or the date, eg. "Oct 24") before a message sent at `time`, if it's
+// from another day than the last message with a time, in the player's time zone
+void ChatPanel::AddDayDivider(int64_t time)
+{
+	time_t sent = static_cast<time_t>(time);
+	tm sentDate = {};
+	if (localtime_s(&sentDate, &sent) != 0)
+	{
+		return;
+	}
+	int64_t day = (sentDate.tm_year + 1900) * 1000 + sentDate.tm_yday;
+	if (day == lastDay)
+	{
+		return;
+	}
+	lastDay = day;
+
+	time_t now = std::time(nullptr);
+	tm today = {};
+	localtime_s(&today, &now);
+	time_t before = now - 24 * 60 * 60;
+	tm yesterday = {};
+	localtime_s(&yesterday, &before);
+
+	char label[32] = {};
+	if (sentDate.tm_year == today.tm_year && sentDate.tm_yday == today.tm_yday)
+	{
+		strcpy_s(label, "Today");
+	}
+	else if (sentDate.tm_year == yesterday.tm_year && sentDate.tm_yday == yesterday.tm_yday)
+	{
+		strcpy_s(label, "Yesterday");
+	}
+	else if (sentDate.tm_year == today.tm_year)
+	{
+		strftime(label, sizeof(label), "%b %#d", &sentDate);
+	}
+	else
+	{
+		strftime(label, sizeof(label), "%b %#d, %Y", &sentDate);
+	}
+
+	// Centred between dashes that fill the row
+	std::wstring text = L" " + Text::Utf8ToWide(label) + L" ";
+	int32_t dashWidth = Text::EstimateWidth(L"-");
+	if (dashWidth > 0)
+	{
+		int32_t dashes = (GetLineWidth() - Text::EstimateWidth(text)) / dashWidth / 2 - 1;
+		if (dashes < 0)
+		{
+			dashes = 0;
+		}
+		text = std::wstring(static_cast<size_t>(dashes), L'-') + text + std::wstring(static_cast<size_t>(dashes), L'-');
+	}
+
+	Line divider;
+	divider.text = Text::WideToUtf8(text);
+	lines.push_back(divider);
+}
+
 // Wraps the kept messages again, after the panel's width changed
 void ChatPanel::Rewrap()
 {
 	lines.clear();
+	lastDay = -1;
 	for (const Notice& notice : notices)
 	{
 		WrapNotice(notice);
