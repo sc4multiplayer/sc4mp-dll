@@ -121,6 +121,7 @@ public:
 		bridge.SetGuardHandler([this](const std::string& owner, const std::string& city, const std::string& path) { guard.Post(owner, city, path); });
 		bridge.SetAlertHandler([this](const std::string& title, const std::string& text) { guard.PostAlert(title, text); });
 		bridge.SetClaimHandler([this](bool reset, const std::string& owner, const std::string& city, const std::string& path) { guard.PostClaim(reset, owner, city, path); });
+		bridge.SetPlayingHandler([this](bool reset, const std::string& region, int32_t x, int32_t z) { guard.PostPlaying(reset, region, x, z); });
 		bridge.SetTakeoverHandler([this](const std::string& path, const std::string& mayor) { guard.PostTakeover(path, mayor); });
 		bridge.SetNeighborConnectionsHandler([this](const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborAdvice& advice)
 		{
@@ -242,11 +243,16 @@ public:
 			SendCityEvent("city_exited", "Exiting city");
 			break;
 		case kSC4MessagePostRegionInit:
-			RegionLoaded();
-			chat.Attach(GetSC4AppChild(kGZWin_SC4WinRegionScreen), true);
+		{
+			std::string regionName = RegionLoaded();
+			cIGZWin* pRegionScreen = GetSC4AppChild(kGZWin_SC4WinRegionScreen);
+			chat.Attach(pRegionScreen, true);
+			guard.ShowPlayingNow(pRegionScreen, regionName);
 			break;
+		}
 		case kSC4MessagePreRegionShutdown:
 			guard.HideRefreshNotice();	// it's in the region view, which the game is about to free
+			guard.HidePlayingNow();	// likewise
 			chat.Detach();
 			break;
 		case kGZMessageCheatIssued:
@@ -290,6 +296,7 @@ private:
 
 		// Before the game's own prompts (eg. to reconcile the edges), if the launcher already said whose city it is
 		guard.CityOpened(Text::ToUtf8(path.ToChar()));
+		guard.HidePlayingNow();	// they're in the region view, which the city replaces
 
 		chat.Attach(GetSC4AppChild(kGZWin_SC4View3DWin), false);
 	}
@@ -321,7 +328,8 @@ private:
 		bridge.Send(message);
 	}
 
-	void RegionLoaded()
+	// Tells the launcher the region loaded, and returns its name
+	std::string RegionLoaded()
 	{
 		std::string name;
 
@@ -341,6 +349,7 @@ private:
 		message.Add("type", "region_loaded");
 		message.Add("name", name);
 		bridge.Send(message);
+		return name;
 	}
 
 	void RegisterCheats()

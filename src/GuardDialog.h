@@ -40,11 +40,13 @@ class cISC4NeighborDeal;
 //   they forget to save. A notice is shown first, because the game freezes for a moment while it saves. It waits while one of
 //   the game's dialogs is open or a disaster is going on, because the game can't save then.
 // - Region refresh notice: shows how far the launcher's region refresh is, inside the game, so the player knows why it's busy.
+// - Playing now: a small mayor badge over each city another player has open right now, in the region view, so players can see
+//   where the others are playing (eg. who they could trade with, or that the city next to theirs is changing right now).
 // - Guarded calls: each job above that calls into the game's own code runs in a guard, so a fault there skips that one job and
 //   tells the player, instead of crashing the game.
 //
 // The windows are made by the game from the UI scripts in ui/ (GuardDialog.ui, AlertDialog.ui, ClaimDialog.ui, AutosaveDialog.ui,
-// RefreshDialog.ui), like the chat panel.
+// RefreshDialog.ui, PlayingIcon.ui), like the chat panel.
 //
 // Threads: the Post functions may be called from any thread (the launcher's messages arrive on the bridge thread). They only
 // store what they're given. Everything else runs on the game thread, mostly in OnTick on the next frame, because the game's
@@ -141,6 +143,18 @@ public:
 	// On the game thread.
 	void HideRefreshNotice();
 
+	// Keeps the launcher's list of cities other players have open right now, cleared by `reset`, for the playing now icons.
+	// Safe to call from any thread.
+	void PostPlaying(bool reset, const std::string& region, int32_t x, int32_t z);
+
+	// Shows the playing now icons in the region view, inside `pRegionScreen`, for the cities in the launcher's list that are in this
+	// region (called `regionName`), and keeps them up to date until HidePlayingNow. On the game thread.
+	void ShowPlayingNow(cIGZWin* pRegionScreen, const std::string& regionName);
+
+	// Removes the playing now icons, eg. when a city opens or the region closes. The game frees the region view then, and the icons
+	// must not be left in it. On the game thread.
+	void HidePlayingNow();
+
 	// Shows one of the launcher's alerts (eg. "Save push failed! City already claimed.") in a dialog like the warning's,
 	// one at a time. Safe to call from any thread.
 	void PostAlert(const std::string& title, const std::string& text);
@@ -202,6 +216,25 @@ private:
 	void Autosave();
 	void ShowAutosaveNotice();
 	void ShowRefreshNotice(const std::string& text, int32_t percent);
+	// A city another player has open right now, as the launcher sent it: its region's name and one of its tiles
+	struct PlayingCity
+	{
+		std::string region;
+		int32_t x = 0;
+		int32_t z = 0;
+	};
+
+	// A playing now icon, and the point on the region view's map that its bottom middle goes on, before the view is scrolled
+	struct PlayingIcon
+	{
+		cIGZWin* pWin = nullptr;
+		float mapX = 0;
+		float mapY = 0;
+	};
+
+	void MakePlayingIcons(const std::vector<PlayingCity>& cities);
+	void PlacePlayingIcons();
+	void RemovePlayingIcons();
 	void Close();
 	bool Click(uint32_t buttonID);
 	void StartDragging(int32_t x, int32_t y);
@@ -279,6 +312,13 @@ private:
 	cIGZWin* pRefreshWin = nullptr;	// the refresh notice, while it's shown
 	cIGZWin* pRefreshParent = nullptr;
 	ULONGLONG refreshUpdated = 0;	// when the launcher last said how far the refresh is
+
+	std::vector<PlayingCity> postedPlaying;	// the launcher's list of cities other players have open, as it comes in
+	bool postedPlayingChanged = false;	// the list changed (or the region view opened), so the icons are made again on the next frame
+	cIGZWin* pPlayingScreen = nullptr;	// the region screen, whose scrolling the icons follow, while they're shown
+	cIGZWin* pPlayingView = nullptr;	// the region view inside it, which the icons are in
+	std::string playingRegion;	// the name of the region shown
+	std::vector<PlayingIcon> playingIcons;
 
 	std::string renamedPath;	// the open city's savegame, if its mayor name was set, so it's set once per open
 

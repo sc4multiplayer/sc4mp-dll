@@ -17,6 +17,7 @@ Join a server with the SC4MP Launcher. In game:
 - When a neighbouring mayor builds a road, avenue, highway (or RHW), rail, elevated rail, subway, monorail, power line or water pipe up to the open city's border, its side is built right away, and an advisor says so, with a link that jumps to where it comes in. Connections a neighbour removes are removed on this side too.
 - Deals a neighbour makes or cancels with the open city are added or removed as they happen, and an advisor says so. New deals, including ones made while the city was closed, come with Accept and Decline links: Decline cancels them.
 - While the launcher refreshes the regions, a notice in the middle of the view shows how far it is, with a progress bar.
+- In the region view, a small mayor badge over a city shows that another player has it open right now. It moves with the view as it scrolls, and goes when they leave the city.
 - If the launcher closes while you play, the panel's status and an alert say so, since your saves can't reach the server without it.
 - The panel and dialogs hide with the game's UI.
 
