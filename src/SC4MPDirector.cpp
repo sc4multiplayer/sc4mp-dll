@@ -166,6 +166,7 @@ public:
 		{
 			chat.PostStatus("disconnected", "Launcher closed");
 			guard.PostRefresh(std::string(), -1);	// a refresh it was doing is over
+			guard.PostPlaying(true, std::string(), 0, 0, false);	// who's playing where can't be kept up to date without it
 			chat.Post("The SC4MP Launcher closed, so your saves won't reach the server.", false, std::string(), "[206,52,52]");
 			guard.PostAlert(
 				"Launcher closed",
