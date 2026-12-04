@@ -1,7 +1,8 @@
 name: Build
 
-# Only after merging into main, so unreviewed code (eg. from a pull request) isn't built into a downloadable DLL.
-# Other branches can be built with "Run workflow".
+# Every pull request is built and checked, so a broken build or a Windows 7 problem shows on the pull request.
+# Only builds of main and ones started with "Run workflow" keep the DLL as a download, so unreviewed code (eg. from a
+# pull request from a fork) isn't built into a downloadable DLL. Other branches can be built with "Run workflow".
 # Merges that only change files that don't go into the DLL aren't built, since every build of main is published as a release:
 #  -> a rebuild of the same code still differs from the last release, by the time it was built
 #  -> the launcher bundles the DLL, so each release opens a pull request there to update it
@@ -14,6 +15,7 @@ on:
       - Third Party Notices.txt
       - .github/workflows/claude.yml
       - .github/workflows/release.yml
+  pull_request:
   workflow_dispatch:
 
 jobs:
@@ -102,6 +104,7 @@ jobs:
         run: python tools/make-ui-dat.py src/Release/sc4mp-dll-ui.dat
 
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
         with:
           name: sc4mp-dll
           path: |

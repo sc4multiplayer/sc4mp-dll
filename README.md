@@ -11,7 +11,12 @@ Join a server with the SC4MP Launcher. In game:
 - The arrow minimizes the panel to a round button with a speech bubble on it, in the top right corner in the city view and the bottom right in the region view. Its red bubble counts new messages and failed saves, and its tooltip shows the save status. It moves out of the way of the game's own windows.
 - The panel can be dragged by its title bar and resized by its bottom corners. The mouse wheel, the scrollbar and Page Up/Down scroll back through the last 200 lines.
 - Opening a city that belongs to another mayor shows a warning, since your saves there won't be kept, with "Back to region" and "Look around". The launcher's alerts (eg. a failed save) are shown in the same kind of dialog.
+- Opening a city another mayor founded, whose claim has expired, asks whether to claim it, with "Claim it" (which saves it right away) and "Not now". If you're at the region's claim limit, opening a city nobody has claimed warns you instead, since a city you found or take over there won't be saved to the server.
 - When you take over a city, its mayor name is set to yours, and saved with your next save.
+- Your own cities are saved every 15 minutes by default (the launcher's "Autosave my cities every ... minutes" setting), with a notice at the top of the view while it saves. A city you establish is saved right away, so it's claimed without saving by hand.
+- When a neighbouring mayor builds a road, avenue, highway (or RHW), rail, elevated rail, subway, monorail, power line or water pipe up to the open city's border, its side is built right away, and an advisor says so, with a link that jumps to where it comes in. Connections a neighbour removes are removed on this side too.
+- Deals a neighbour makes or cancels with the open city are added or removed as they happen, and an advisor says so. New deals, including ones made while the city was closed, come with Accept and Decline links: Decline cancels them.
+- While the launcher refreshes the regions, a notice in the middle of the view shows how far it is, with a progress bar.
 - If the launcher closes while you play, the panel's status and an alert say so, since your saves can't reach the server without it.
 - The panel and dialogs hide with the game's UI.
 

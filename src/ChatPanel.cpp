@@ -1,6 +1,7 @@
 #include "ChatPanel.h"
 #include "GZWinInterfaces.h"
 #include "Log.h"
+#include "resource.h"
 #include "Text.h"
 
 #include "cGZMessage.h"
@@ -57,10 +58,11 @@ static constexpr int32_t kChipHeight = 56;
 static constexpr int32_t kTitleBandHeight = 34;	// the frame's title band, by which the panel is dragged
 static constexpr int32_t kResizeCorner = 16;		// how far into a bottom corner a press resizes the panel, instead of dragging it
 static constexpr int32_t kRightMargin = 12;			// the chip and the open panel are in the view's top right corner
-static constexpr int32_t kTopMargin = 16;			// in the city view, whose corner is free
+static constexpr int32_t kTopMargin = 16;			// in the city view, whose corner is free at bigger sizes (at 800x600, the compass is there)
 static constexpr int32_t kChipBottomMargin = 48;	// above the city view's news ticker, and the region view's bottom bar
 static constexpr ULONGLONG kChipCheckInterval = 250;	// how often the chip checks whether a window of the game covers it
 static constexpr ULONGLONG kChipMoveDelay = 500;	// how long a new spot has to stay wanted before the chip moves, so it doesn't flicker
+static constexpr uint32_t kCompassID = 0xEA8CAD14;	// the city view's compass, along its top, with a window for each of the view's rotations (EA8CAD15 to EA8CAD18)
 static constexpr uint32_t kPuckID = 0x0987B48F;	// the city view's control panel (ui C973B411), which hides with the game's UI
 static constexpr ULONGLONG kUICheckInterval = 250;	// how often it's checked
 
@@ -141,6 +143,8 @@ static constexpr int32_t kNameGap = 4;				// between a player's name and their m
 static constexpr int kMaxWinDepth = 32;	// in case a window's parent chain loops
 
 static const char* const kTitle = "SC4MP Chat";
+static const char* const kWindowTitle = "SimCity 4 Multiplayer";	// the game window's title, followed by the server's name
+static constexpr ULONGLONG kWindowTitleInterval = 2000;	// milliseconds between checks that the game hasn't changed its window's title back
 static const char* const kInputHint = "Press Enter to chat";
 
 // Shortens text to `length` characters, ending it with "..." if it was cut
@@ -543,7 +547,9 @@ bool ChatPanel::OnTick(uint32_t unknown1)
 	{
 		serverName = *newServerName;
 		ShowTitle();
+		windowTitleChecked = 0;	// so the game window's title changes now
 	}
+	ShowWindowTitle();
 
 	if (newStatus)
 	{
@@ -1976,6 +1982,102 @@ void ChatPanel::ShowInput()
 	SetText(kInputID, Text::WideToUtf8(shown + caret));
 }
 
+// The game window's title says it's SC4MP and which server, eg. "SimCity 4 Multiplayer - Classic". Checked every few seconds, in case the
+// game sets its own title again (eg. when it changes the screen mode).
+void ChatPanel::ShowWindowTitle()
+{
+	ULONGLONG now = GetTickCount64();
+	if (serverName.empty() || now - windowTitleChecked < kWindowTitleInterval)
+	{
+		return;
+	}
+	windowTitleChecked = now;
+
+	// The chat panel only knows the game's window once the window gets a message it watches (eg. the mouse moving over it), which may be
+	// a while after the player joins, so until then it's found among the game's windows
+	HWND window = nullptr;
+	if (gameWindow)
+	{
+		window = GetAncestor(gameWindow, GA_ROOT);
+	}
+	else
+	{
+		window = FindGameWindow();
+	}
+	if (!window)
+	{
+		return;
+	}
+
+	std::wstring title = Text::Utf8ToWide(std::string(kWindowTitle) + " - " + serverName);
+	wchar_t current[256] = {};
+	GetWindowTextW(window, current, static_cast<int>(std::size(current)));
+	ShowWindowIcon(window);
+	if (title.compare(0, std::size(current) - 1, current) != 0)
+	{
+		// Logged only when the title changes. On some systems the game's window can't hold non-English letters, so the title never
+		// matches and is set again every 2 seconds; logging each time would flood the log.
+		if (title != windowTitle)
+		{
+			Log::Line("Game window title: " + std::string(kWindowTitle) + " - " + serverName);
+		}
+		windowTitle = title;
+		SetWindowTextW(window, title.c_str());
+	}
+}
+
+// The game's main window: the visible top-level window of this process that no other window owns
+static BOOL CALLBACK FindGameWindowCallback(HWND window, LPARAM result)
+{
+	DWORD processID = 0;
+	GetWindowThreadProcessId(window, &processID);
+	if (processID == GetCurrentProcessId() && IsWindowVisible(window) && !GetWindow(window, GW_OWNER))
+	{
+		*reinterpret_cast<HWND*>(result) = window;
+		return FALSE;
+	}
+	return TRUE;
+}
+
+HWND ChatPanel::FindGameWindow()
+{
+	HWND window = nullptr;
+	EnumWindows(FindGameWindowCallback, reinterpret_cast<LPARAM>(&window));
+	return window;
+}
+
+// The game window's icon is SC4MP's (from the DLL's resources), big for the taskbar and Alt+Tab and small for the title bar, set
+// again if the game set its own
+void ChatPanel::ShowWindowIcon(HWND window)
+{
+	// Each loaded until it is, so one that failed is tried again next time rather than left out
+	if (!bigIcon || !smallIcon)
+	{
+		HMODULE module = nullptr;
+		GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&kWindowTitle), &module);
+		if (!bigIcon)
+		{
+			bigIcon = static_cast<HICON>(LoadImageW(module, MAKEINTRESOURCEW(IDI_SC4MP), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0));
+		}
+		if (!smallIcon)
+		{
+			smallIcon = static_cast<HICON>(LoadImageW(module, MAKEINTRESOURCEW(IDI_SC4MP), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
+		}
+		if (!bigIcon || !smallIcon)
+		{
+			Log::Line("Couldn't load the SC4MP icon: " + std::to_string(GetLastError()));
+			return;
+		}
+	}
+
+	if (reinterpret_cast<HICON>(SendMessageW(window, WM_GETICON, ICON_BIG, 0)) != bigIcon)
+	{
+		SendMessageW(window, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(bigIcon));
+		SendMessageW(window, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(smallIcon));
+		Log::Line("Game window icon set");
+	}
+}
+
 void ChatPanel::ShowTitle()
 {
 	if (serverName.empty())
@@ -2092,6 +2194,40 @@ cIGZWin* ChatPanel::GetCoveringWindow(int32_t left, int32_t top) const
 	return nullptr;
 }
 
+// Returns the bottom of the city view's compass, if the chip would be on it at a place, or 0. The game doesn't find
+// the compass at a point, as it isn't clicked, so it's looked for by its windows: the one for the view's rotation is shown.
+int32_t ChatPanel::GetCompassBottom(int32_t left, int32_t top) const
+{
+	if (!pParent)
+	{
+		return 0;
+	}
+
+	cIGZWin* pCompass = pParent->GetChildWindowFromID(kCompassID);
+	if (!pCompass || !pCompass->IsVisible())
+	{
+		return 0;
+	}
+
+	for (uint32_t id = kCompassID + 1; id <= kCompassID + 4; id++)
+	{
+		cIGZWin* pRotation = pCompass->GetChildWindowFromID(id);
+		if (!pRotation || !pRotation->IsVisible())
+		{
+			continue;
+		}
+
+		int32_t compassLeft = pCompass->GetL() + pRotation->GetL();
+		int32_t compassTop = pCompass->GetT() + pRotation->GetT();
+		if (compassLeft < left + kChipWidth && compassLeft + pRotation->GetW() > left && compassTop < top + kChipHeight && compassTop + pRotation->GetH() > top)
+		{
+			return compassTop + pRotation->GetH();
+		}
+	}
+
+	return 0;
+}
+
 // Moves the chip out of the way of a window of the game's that covers its home (eg. the bridge picker or the tutorial),
 // and back home once it's clear. Checked a few times a second, and only moved once the new spot has been wanted for a while.
 void ChatPanel::AvoidCoveringWindows()
@@ -2115,10 +2251,15 @@ void ChatPanel::AvoidCoveringWindows()
 	ChipSpot wanted = ChipSpot::Home;
 	int32_t wantedBottom = coverBottom;
 	cIGZWin* pCover = GetCoveringWindow(homeLeft, homeTop);
-	if (pCover)
+	int32_t compassBottom = GetCompassBottom(homeLeft, homeTop);
+	if (pCover || compassBottom > 0)
 	{
 		wanted = ChipSpot::Corner;
-		wantedBottom = pCover->GetT() + pCover->GetH() + 8;
+		wantedBottom = compassBottom + 8;
+		if (pCover && pCover->GetT() + pCover->GetH() + 8 > wantedBottom)
+		{
+			wantedBottom = pCover->GetT() + pCover->GetH() + 8;
+		}
 		if (wantedBottom + kChipHeight <= parentHeight - kChipBottomMargin && !GetCoveringWindow(homeLeft, wantedBottom))
 		{
 			wanted = ChipSpot::Below;
