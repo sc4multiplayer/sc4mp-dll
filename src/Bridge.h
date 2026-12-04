@@ -64,8 +64,9 @@ public:
 	void SetClaimHandler(ClaimHandler handler);
 
 	// Called on the bridge thread for the launcher's list of cities other players have open right now: once with `reset`, then
-	// once for each city, with its region's name and its tile (`x`, `z`). Set it before Start().
-	using PlayingHandler = std::function<void(bool reset, const std::string& region, int32_t x, int32_t z)>;
+	// once for each city, with its region (its folder's name, eg. "Hills"), its tile (`x`, `z`) and whether the server says its
+	// mayor is `idle` (eg. no save for a while). Set it before Start().
+	using PlayingHandler = std::function<void(bool reset, const std::string& region, int32_t x, int32_t z, bool idle)>;
 	void SetPlayingHandler(PlayingHandler handler);
 
 	// Called on the bridge thread when the launcher says the player is taking over the city saved at `path` (an expired

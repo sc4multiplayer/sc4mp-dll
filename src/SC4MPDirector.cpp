@@ -121,7 +121,7 @@ public:
 		bridge.SetGuardHandler([this](const std::string& owner, const std::string& city, const std::string& path) { guard.Post(owner, city, path); });
 		bridge.SetAlertHandler([this](const std::string& title, const std::string& text) { guard.PostAlert(title, text); });
 		bridge.SetClaimHandler([this](bool reset, const std::string& owner, const std::string& city, const std::string& path) { guard.PostClaim(reset, owner, city, path); });
-		bridge.SetPlayingHandler([this](bool reset, const std::string& region, int32_t x, int32_t z) { guard.PostPlaying(reset, region, x, z); });
+		bridge.SetPlayingHandler([this](bool reset, const std::string& region, int32_t x, int32_t z, bool idle) { guard.PostPlaying(reset, region, x, z, idle); });
 		bridge.SetTakeoverHandler([this](const std::string& path, const std::string& mayor) { guard.PostTakeover(path, mayor); });
 		bridge.SetNeighborConnectionsHandler([this](const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborAdvice& advice)
 		{
@@ -244,10 +244,10 @@ public:
 			break;
 		case kSC4MessagePostRegionInit:
 		{
-			std::string regionName = RegionLoaded();
+			RegionLoaded();
 			cIGZWin* pRegionScreen = GetSC4AppChild(kGZWin_SC4WinRegionScreen);
 			chat.Attach(pRegionScreen, true);
-			guard.ShowPlayingNow(pRegionScreen, regionName);
+			guard.ShowPlayingNow(pRegionScreen);
 			break;
 		}
 		case kSC4MessagePreRegionShutdown:
@@ -328,8 +328,7 @@ private:
 		bridge.Send(message);
 	}
 
-	// Tells the launcher the region loaded, and returns its name
-	std::string RegionLoaded()
+	void RegionLoaded()
 	{
 		std::string name;
 
@@ -349,7 +348,6 @@ private:
 		message.Add("type", "region_loaded");
 		message.Add("name", name);
 		bridge.Send(message);
-		return name;
 	}
 
 	void RegisterCheats()

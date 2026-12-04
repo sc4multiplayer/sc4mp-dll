@@ -145,11 +145,11 @@ public:
 
 	// Keeps the launcher's list of cities other players have open right now, cleared by `reset`, for the playing now icons.
 	// Safe to call from any thread.
-	void PostPlaying(bool reset, const std::string& region, int32_t x, int32_t z);
+	void PostPlaying(bool reset, const std::string& region, int32_t x, int32_t z, bool idle);
 
-	// Shows the playing now icons in the region view, inside `pRegionScreen`, for the cities in the launcher's list that are in this
-	// region (called `regionName`), and keeps them up to date until HidePlayingNow. On the game thread.
-	void ShowPlayingNow(cIGZWin* pRegionScreen, const std::string& regionName);
+	// Shows the playing now icons in the region view, inside `pRegionScreen`, for the cities in the launcher's list that are in the
+	// region shown, and keeps them up to date until HidePlayingNow. On the game thread.
+	void ShowPlayingNow(cIGZWin* pRegionScreen);
 
 	// Removes the playing now icons, eg. when a city opens or the region closes. The game frees the region view then, and the icons
 	// must not be left in it. On the game thread.
@@ -216,20 +216,24 @@ private:
 	void Autosave();
 	void ShowAutosaveNotice();
 	void ShowRefreshNotice(const std::string& text, int32_t percent);
-	// A city another player has open right now, as the launcher sent it: its region's name and one of its tiles
+	// A city another player has open right now, as the launcher sent it: its region's folder name, one of its tiles, and whether
+	// its mayor is idle
 	struct PlayingCity
 	{
 		std::string region;
 		int32_t x = 0;
 		int32_t z = 0;
+		bool idle = false;
 	};
 
-	// A playing now icon, and the point on the region view's map that its bottom middle goes on, before the view is scrolled
+	// A playing now icon, the point on the region view's map that its bottom middle goes on, before the view is scrolled, and
+	// whether it's drawn faded, since every mayor in its city is idle
 	struct PlayingIcon
 	{
 		cIGZWin* pWin = nullptr;
 		float mapX = 0;
 		float mapY = 0;
+		bool idle = false;
 	};
 
 	void MakePlayingIcons(const std::vector<PlayingCity>& cities);
@@ -317,7 +321,6 @@ private:
 	bool postedPlayingChanged = false;	// the list changed (or the region view opened), so the icons are made again on the next frame
 	cIGZWin* pPlayingScreen = nullptr;	// the region screen, whose scrolling the icons follow, while they're shown
 	cIGZWin* pPlayingView = nullptr;	// the region view inside it, which the icons are in
-	std::string playingRegion;	// the name of the region shown
 	std::vector<PlayingIcon> playingIcons;
 
 	std::string renamedPath;	// the open city's savegame, if its mayor name was set, so it's set once per open

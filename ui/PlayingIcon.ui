@@ -1,8 +1,10 @@
 # SC4MP playing now icon: shown in the region view over each city another player has open right now, so players can see where the others are playing.
 # Packed into sc4mp-dll-ui.dat by tools/make-ui-dat.py; the control ids must match GuardDialog.cpp.
 # Just the mayor badge (drawn by tools/make-ui-images.py at this size). The DLL makes one per city and moves it with the region view as it scrolls.
+# The second image is the same badge faded, hidden until the DLL shows it in place of the first, for a city whose mayor is idle.
 # The mouse goes through it (mousetrans), so the city under it can still be clicked and opened.
 <LEGACY clsid=GZWinGen iid=IGZWinGen id=0x7B3E9AEA area=(0,0,26,26) fillcolor=(0,0,0) caption=" " winflag_visible=yes winflag_enabled=yes winflag_moveable=yes winflag_sizeable=no winflag_sortable=no winflag_pbuff=no winflag_pbufftrans=yes winflag_pbufferase=yes winflag_pbuffvid=no winflag_alphablend=yes winflag_acceptfocus=no winflag_mousetrans=yes winflag_ignoremouse=yes userdata=0 moveable=no sizeable=no defaultkeys=no closevisible=no gobackvisible=no minmaxvisible=no closedisabled=no gobackdisabled=no minmaxdisabled=no titlebar=no fill=no outline=no paint=yes sidebar=no gutters=(0,0) >
 <CHILDREN>
    <LEGACY clsid=GZWinBMP iid=IGZWinBMP id=0x7B3E9AEB area=(0,0,26,26) fillcolor=(0,0,0) winflag_visible=yes winflag_enabled=yes winflag_moveable=yes winflag_sizeable=no winflag_sortable=no winflag_pbuff=no winflag_pbufftrans=yes winflag_pbufferase=yes winflag_pbuffvid=no winflag_alphablend=yes winflag_acceptfocus=no winflag_mousetrans=yes winflag_ignoremouse=yes image={46a006b0,c4c49f3f} notify=no transparentbkg=yes edgeimage=no >
+   <LEGACY clsid=GZWinBMP iid=IGZWinBMP id=0x7B3E9AEC area=(0,0,26,26) fillcolor=(0,0,0) winflag_visible=no winflag_enabled=yes winflag_moveable=yes winflag_sizeable=no winflag_sortable=no winflag_pbuff=no winflag_pbufftrans=yes winflag_pbufferase=yes winflag_pbuffvid=no winflag_alphablend=yes winflag_acceptfocus=no winflag_mousetrans=yes winflag_ignoremouse=yes image={46a006b0,5b0e8d21} notify=no transparentbkg=yes edgeimage=no >
 </CHILDREN>

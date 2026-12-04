@@ -29,6 +29,7 @@
 #include "cRZBaseString.h"
 #include "cRZCOMDllDirector.h"
 #include "GZServPtrs.h"
+#include "SC4String.h"
 #include "SC4UI.h"
 
 #include <algorithm>
@@ -99,10 +100,8 @@ static constexpr ULONGLONG kRefreshNoticeMaximum = 300000;	// milliseconds the n
 
 static constexpr uint32_t kPlayingInstance = 0x5D2C7E48;	// ui/PlayingIcon.ui: the badge over a city another player has open right now
 static constexpr uint32_t kPlayingID = 0x7B3E9AEA;
-
-// The launcher starts each region's name with this in the region's config (prep_region_config in sc4mpclient.py), so the game calls
-// the region eg. "[SC4MP] Hills" where the server calls it "Hills"
-static const char* const kRegionNamePrefix = "[SC4MP] ";
+static constexpr uint32_t kPlayingImageID = 0x7B3E9AEB;	// the badge as it's normally drawn
+static constexpr uint32_t kPlayingIdleImageID = 0x7B3E9AEC;	// the same badge, faded, for a city whose mayor is idle
 
 // The window inside the region screen that draws the region and its cities (the game's cSC4WinRegionView). The icons go in it, like
 // the game's own signposts over cities, so they're under the region screen's buttons and panels. Its ID is from the game's code.
@@ -772,18 +771,6 @@ void GuardDialog::HideRefreshNotice()
 	}
 }
 
-// A region's name without the launcher's "[SC4MP] " (see kRegionNamePrefix). The game's name for the region has it and the server's
-// doesn't, so both are compared without it, whichever of them the launcher sends.
-static std::string WithoutRegionPrefix(const std::string& name)
-{
-	const std::string prefix = kRegionNamePrefix;
-	if (name.compare(0, prefix.size(), prefix) == 0)
-	{
-		return name.substr(prefix.size());
-	}
-	return name;
-}
-
 // Reads how far the region view is scrolled, in whole pixels, from the region screen (see kRegionScreenScrollXOffset). Returns false,
 // without reading it, if `pScreen` isn't the region screen of the game version it was found in.
 static bool GetRegionScroll(cIGZWin* pScreen, int32_t& x, int32_t& y)
@@ -811,7 +798,7 @@ static bool GetRegionScroll(cIGZWin* pScreen, int32_t& x, int32_t& y)
 	return true;
 }
 
-void GuardDialog::PostPlaying(bool reset, const std::string& region, int32_t x, int32_t z)
+void GuardDialog::PostPlaying(bool reset, const std::string& region, int32_t x, int32_t z, bool idle)
 {
 	std::lock_guard<std::mutex> lock(inboxMutex);
 
@@ -826,10 +813,11 @@ void GuardDialog::PostPlaying(bool reset, const std::string& region, int32_t x, 
 	city.region = region;
 	city.x = x;
 	city.z = z;
+	city.idle = idle;
 	postedPlaying.push_back(city);
 }
 
-void GuardDialog::ShowPlayingNow(cIGZWin* pRegionScreen, const std::string& regionName)
+void GuardDialog::ShowPlayingNow(cIGZWin* pRegionScreen)
 {
 	HidePlayingNow();
 	if (!started || !pRegionScreen)
@@ -859,7 +847,6 @@ void GuardDialog::ShowPlayingNow(cIGZWin* pRegionScreen, const std::string& regi
 	pPlayingScreen->AddRef();
 	pPlayingView = pView;
 	pPlayingView->AddRef();
-	playingRegion = regionName;
 
 	// Made on the next frame, from the latest list the launcher sent (it sends it again for the new region too)
 	std::lock_guard<std::mutex> lock(inboxMutex);
@@ -879,7 +866,6 @@ void GuardDialog::HidePlayingNow()
 		pPlayingScreen->Release();
 		pPlayingScreen = nullptr;
 	}
-	playingRegion.clear();
 }
 
 // Puts an icon over each city in `cities` that's in the region shown, in place of the ones there were
@@ -892,9 +878,10 @@ void GuardDialog::MakePlayingIcons(const std::vector<PlayingCity>& cities)
 	}
 
 	// Where each icon goes on the region map (see kRegionMapXAlongX), from the game's own record of the city: the launcher's tile may be
-	// any of a large city's tiles, and only the game knows how many tiles the city covers. In a guard, since the pinned gzcom-dll's
-	// GetCity is declared wrong (see below), so a fault there skips the icons instead of crashing the game.
-	std::vector<std::pair<float, float>> points;
+	// any of a large city's tiles, and only the game knows how many tiles the city covers. In a guard, since the pinned gzcom-dll
+	// declares GetCity wrong and GetDirectoryName's string is read by its layout (see below), so a fault there skips the icons instead
+	// of crashing the game.
+	std::vector<PlayingIcon> found;
 	auto findCities = [&]()
 	{
 		cISC4AppPtr pApp;
@@ -908,11 +895,25 @@ void GuardDialog::MakePlayingIcons(const std::vector<PlayingCity>& cities)
 			return;
 		}
 
-		// The cities that already have an icon, so two players in the same city get one
-		std::vector<std::pair<int32_t, int32_t>> placed;
+		// The launcher names a region by its folder, as the server does (eg. "Hills"). The game's GetDirectoryName gives the same folder
+		// name, while its name for the region has the launcher's "[SC4MP] " in front. GetDirectoryName really returns the game's own
+		// string, which starts like a cIGZString, as the pinned gzcom-dll's SC4String says (and sc4-region-census reads it the same way).
+		// Only the part after the last slash is kept, in case it's ever a longer path.
+		SC4String* pDirectory = pRegion->GetDirectoryName();
+		if (!pDirectory)
+		{
+			return;
+		}
+		std::string region = Text::ToUtf8(pDirectory->AsIGZString()->ToChar());
+		size_t slash = region.find_last_of("\\/");
+		if (slash != std::string::npos)
+		{
+			region = region.substr(slash + 1);
+		}
+
 		for (const PlayingCity& city : cities)
 		{
-			if (city.x < 0 || city.z < 0 || WithoutRegionPrefix(city.region) != WithoutRegionPrefix(playingRegion))
+			if (city.x < 0 || city.z < 0 || city.region != region)
 			{
 				continue;
 			}
@@ -937,18 +938,29 @@ void GuardDialog::MakePlayingIcons(const std::vector<PlayingCity>& cities)
 			{
 				continue;
 			}
-			if (std::find(placed.begin(), placed.end(), std::make_pair(cityX, cityZ)) != placed.end())
-			{
-				continue;
-			}
-			placed.emplace_back(cityX, cityZ);
 
 			// The middle of the city's ground, then lifted so the icon stands over the city
 			float middleX = static_cast<float>(cityX) + static_cast<float>(sizeX) / 2.0f;
 			float middleZ = static_cast<float>(cityZ) + static_cast<float>(sizeZ) / 2.0f;
-			float mapX = middleX * kRegionMapXAlongX + middleZ * kRegionMapXAlongZ;
-			float mapY = middleX * kRegionMapYAlongX + middleZ * kRegionMapYAlongZ - static_cast<float>(kPlayingIconLift);
-			points.emplace_back(mapX, mapY);
+			PlayingIcon icon;
+			icon.mapX = middleX * kRegionMapXAlongX + middleZ * kRegionMapXAlongZ;
+			icon.mapY = middleX * kRegionMapYAlongX + middleZ * kRegionMapYAlongZ - static_cast<float>(kPlayingIconLift);
+			icon.idle = city.idle;
+
+			// Two players in the same city get one icon (the same city always gives the same point), which is only faded if they're both idle
+			bool placed = false;
+			for (PlayingIcon& other : found)
+			{
+				if (other.mapX == icon.mapX && other.mapY == icon.mapY)
+				{
+					other.idle = other.idle && icon.idle;
+					placed = true;
+				}
+			}
+			if (!placed)
+			{
+				found.push_back(icon);
+			}
 		}
 	};
 	if (!CrashGuard::Call("finding the cities other players have open", findCities))
@@ -956,7 +968,7 @@ void GuardDialog::MakePlayingIcons(const std::vector<PlayingCity>& cities)
 		return;
 	}
 
-	for (const std::pair<float, float>& point : points)
+	for (PlayingIcon& icon : found)
 	{
 		cGZPersistResourceKey key(0x00000000, kDialogGroup, kPlayingInstance);
 		cIGZWin* pNewWin = nullptr;
@@ -971,11 +983,20 @@ void GuardDialog::MakePlayingIcons(const std::vector<PlayingCity>& cities)
 		}
 
 		pPlayingView->ChildAdd(pNewWin);
-		PlayingIcon icon;
 		icon.pWin = pNewWin;
-		icon.mapX = point.first;
-		icon.mapY = point.second;
 		playingIcons.push_back(icon);
+
+		// The faded badge is a second image in the same window, shown instead of the normal one
+		if (icon.idle)
+		{
+			cIGZWin* pImage = pNewWin->GetChildWindowFromID(kPlayingImageID);
+			cIGZWin* pIdleImage = pNewWin->GetChildWindowFromID(kPlayingIdleImageID);
+			if (pImage && pIdleImage)
+			{
+				pImage->HideWindow();
+				pIdleImage->ShowWindow();
+			}
+		}
 	}
 
 	// In place before they're first drawn

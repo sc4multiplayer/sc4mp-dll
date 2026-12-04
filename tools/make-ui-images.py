@@ -162,6 +162,15 @@ def draw_playing_icon():
 	return finish(frame)
 
 
+def draw_playing_icon_idle():
+	"""Draws the playing now icon at half opacity, for a city whose mayor has it open but is idle (the server says so when they
+	haven't saved or done anything for a while), so it's still there but doesn't look like someone is playing it right now."""
+
+	image = draw_playing_icon()
+	image.putalpha(image.getchannel("A").point(lambda alpha: alpha // 2))
+	return image
+
+
 def draw_count_bubble():
 	"""Draws the red bubble for the chip's unread count, which is a text window on top of it."""
 
@@ -329,6 +338,7 @@ def make_images():
 		"refresh-notice.png": draw_refresh_notice(),
 		"refresh-bar.png": draw_refresh_bar(),
 		"playing-icon.png": draw_playing_icon(),
+		"playing-icon-idle.png": draw_playing_icon_idle(),
 		"status-saved.png": draw_status(GREEN, "check"),
 		"status-saving.png": draw_status(BLUE, "hourglass"),
 		"status-failed.png": draw_status(RED, "cross"),

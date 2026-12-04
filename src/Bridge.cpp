@@ -515,17 +515,22 @@ void Bridge::HandleLine(const std::string& line)
 		// The launcher's list of cities other players have open right now follows, one "playing" each
 		if (playingHandler)
 		{
-			playingHandler(true, std::string(), 0, 0);
+			playingHandler(true, std::string(), 0, 0, false);
 		}
 	}
 	else if (type == "playing")
 	{
-		// The launcher calls the tile's second number y, as the server does; the game calls it z
-		Log::Line("Launcher (playing): " + message["mayor"] + " has " + message["x"] + ", " + message["y"] + " open in " + message["region"]);
+		// The launcher calls the tile's second number y, as the server does; the game calls it z. Launchers that don't send "idle" mean not idle.
+		std::string idle;
+		if (message["idle"] == "true")
+		{
+			idle = " (idle)";
+		}
+		Log::Line("Launcher (playing): " + message["mayor"] + " has " + message["x"] + ", " + message["y"] + " open in " + message["region"] + idle);
 
 		if (playingHandler)
 		{
-			playingHandler(false, message["region"], std::atoi(message["x"].c_str()), std::atoi(message["y"].c_str()));
+			playingHandler(false, message["region"], std::atoi(message["x"].c_str()), std::atoi(message["y"].c_str()), message["idle"] == "true");
 		}
 	}
 	else if (type == "autosave")

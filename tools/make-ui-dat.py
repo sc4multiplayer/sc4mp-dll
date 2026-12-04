@@ -40,6 +40,7 @@ IMAGE_FILES = {
 	"refresh-notice.png": 0x2E81B7C3,
 	"refresh-bar.png": 0x2E81B7C4,
 	"playing-icon.png": 0xC4C49F3F,
+	"playing-icon-idle.png": 0x5B0E8D21,
 	"status-saved.png": 0xEB0C124A,
 	"status-saving.png": 0x8ED6ED86,
 	"status-failed.png": 0x8E5FC42E,
