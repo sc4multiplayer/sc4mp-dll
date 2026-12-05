@@ -8,9 +8,8 @@ connection with one JSON message per line (`src/Bridge.cpp`).
 
 - **The game must never crash because of SC4MP.** Check every game interface and pointer for null before using it, and don't keep game
   pointers across a city or region change.
-- Live neighbour sync is still on the long-running `realtime-neighbour-sync` branch. There, every call into the game's code that could
-  fault goes through `CrashGuard`/`GuardedCall`, and game pointers aren't kept across reloading a neighbour city. Don't bring
-  `CrashGuard` into `main` by itself.
+- Live neighbour sync reloads neighbour cities in the open city (`GuardDialog.cpp`), so every call into the game's code that could fault
+  goes through `CrashGuard`/`GuardedCall`, and game pointers aren't kept across reloading a neighbour city.
 - **Threads:** the bridge thread only hands work (under the lock) to the game thread, which does it in `OnTick` (`ChatPanel.cpp`,
   `GuardDialog.cpp`). Never touch the game or its windows from the bridge thread.
 - Windows made from UI scripts must be removed before the view they're in (city or region) closes, and every `AddRef` needs its
