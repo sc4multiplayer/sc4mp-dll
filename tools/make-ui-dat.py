@@ -20,6 +20,7 @@ UI_FILES = {
 	"AutosaveDialog.ui": (0xC0E6A1C5, 0x5D2C7E45),
 	"ClaimDialog.ui": (0xC0E6A1C5, 0x5D2C7E46),
 	"RefreshDialog.ui": (0xC0E6A1C5, 0x5D2C7E47),
+	"PlayingIcon.ui": (0xC0E6A1C5, 0x5D2C7E48),
 }
 
 UI_TYPE = 0x00000000
@@ -38,6 +39,8 @@ IMAGE_FILES = {
 	"autosave-notice.png": 0x6A4F1D93,
 	"refresh-notice.png": 0x2E81B7C3,
 	"refresh-bar.png": 0x2E81B7C4,
+	"playing-icon.png": 0xC4C49F3F,
+	"playing-icon-idle.png": 0x5B0E8D21,
 	"status-saved.png": 0xEB0C124A,
 	"status-saving.png": 0x8ED6ED86,
 	"status-failed.png": 0x8E5FC42E,

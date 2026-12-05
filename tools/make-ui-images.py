@@ -16,7 +16,7 @@ Usage: python tools/make-ui-images.py   (needs Pillow: pip install pillow)
 
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 SCALE = 4
 
@@ -43,6 +43,7 @@ AUTOSAVE_SIZE = (168, 38)	# must match ui/AutosaveDialog.ui
 REFRESH_SIZE = (320, 58)	# must match ui/RefreshDialog.ui
 REFRESH_BAR = (16, 34, 304, 42)	# the progress bar's area when full (ui/RefreshDialog.ui starts it with no width); its track is drawn on the plate
 REFRESH_BAR_IMAGE_WIDTH = 4	# the narrowest the bar is drawn (see GuardDialog.cpp's kRefreshBarMinimumWidth)
+PLAYING_ICON_SIZE = 26	# must match ui/PlayingIcon.ui
 
 STATES = ("disabled", "normal", "pressed", "hover")
 
@@ -96,35 +97,78 @@ def draw_round_button():
 	strip = Image.new("RGBA", (size * len(STATES), size))
 	for i, state in enumerate(STATES):
 		top, bottom = discs[state]
-		frame = Image.new("RGBA", (size * SCALE, size * SCALE))
-
-		# Pressed, it sinks onto its shadow
-		drop = 0
-		if state == "pressed":
-			drop = 1
-		else:
-			shadow = Image.new("RGBA", frame.size)
-			ImageDraw.Draw(shadow).ellipse(scaled(3, 4, size - 2, size - 1), fill=(0, 0, 0, 110))
-			frame.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(1.5 * SCALE)))
-
-		# The silver ring, lit from the top left
-		ring = gradient(frame.size, (247, 255, 255), (150, 160, 172))
-		mask = Image.new("L", frame.size, 0)
-		ImageDraw.Draw(mask).ellipse(scaled(1, 1 + drop, size - 3, size - 3 + drop), fill=255)
-		ring.putalpha(mask)
-		frame.alpha_composite(ring)
-		draw = ImageDraw.Draw(frame)
-		draw.ellipse(scaled(1, 1 + drop, size - 3, size - 3 + drop), outline=(32, 41, 66, 255), width=SCALE)
-
-		# The navy disc, darker at its top edge like the game's
-		disc = gradient(frame.size, top, bottom)
-		mask = Image.new("L", frame.size, 0)
-		ImageDraw.Draw(mask).ellipse(scaled(5, 5 + drop, size - 7, size - 7 + drop), fill=255)
-		disc.putalpha(mask)
-		frame.alpha_composite(disc)
-		draw.ellipse(scaled(5, 5 + drop, size - 7, size - 7 + drop), outline=(32, 41, 66, 255), width=SCALE)
-		strip.paste(finish(frame), (i * size, 0))
+		strip.paste(finish(draw_round_frame(size, top, bottom, state == "pressed")), (i * size, 0))
 	return strip
+
+
+def draw_round_frame(size, top, bottom, pressed, ring_width=4):
+	"""Returns a round button at 4x, `size` pixels across once scaled down: a disc going from `top` to `bottom` in a silver ring
+	`ring_width` pixels wide, with a soft shadow unless it's `pressed`. Shared by the chat's round button and the playing now icon,
+	so they look alike."""
+
+	frame = Image.new("RGBA", (size * SCALE, size * SCALE))
+
+	# Pressed, it sinks onto its shadow
+	drop = 0
+	if pressed:
+		drop = 1
+	else:
+		shadow = Image.new("RGBA", frame.size)
+		ImageDraw.Draw(shadow).ellipse(scaled(3, 4, size - 2, size - 1), fill=(0, 0, 0, 110))
+		frame.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(1.5 * SCALE)))
+
+	# The silver ring, lit from the top left
+	ring = gradient(frame.size, (247, 255, 255), (150, 160, 172))
+	mask = Image.new("L", frame.size, 0)
+	ImageDraw.Draw(mask).ellipse(scaled(1, 1 + drop, size - 3, size - 3 + drop), fill=255)
+	ring.putalpha(mask)
+	frame.alpha_composite(ring)
+	draw = ImageDraw.Draw(frame)
+	draw.ellipse(scaled(1, 1 + drop, size - 3, size - 3 + drop), outline=(32, 41, 66, 255), width=SCALE)
+
+	# The navy disc, darker at its top edge like the game's
+	inset = 1 + ring_width
+	disc = gradient(frame.size, top, bottom)
+	mask = Image.new("L", frame.size, 0)
+	ImageDraw.Draw(mask).ellipse(scaled(inset, inset + drop, size - 2 - inset, size - 2 - inset + drop), fill=255)
+	disc.putalpha(mask)
+	frame.alpha_composite(disc)
+	draw.ellipse(scaled(inset, inset + drop, size - 2 - inset, size - 2 - inset + drop), outline=(32, 41, 66, 255), width=SCALE)
+	return frame
+
+
+def draw_playing_icon():
+	"""Draws the icon over each city another player has open in the region view: the chat's round button, small, with a white
+	mayor (a head and shoulders) on its navy disc, and a green dot at its top right that says they're playing it now, like the
+	launcher's green for online. It's one frame, since it can't be clicked."""
+
+	size = PLAYING_ICON_SIZE
+	frame = draw_round_frame(size, (84, 104, 160), (58, 74, 119), False, ring_width=2.5)
+	draw = ImageDraw.Draw(frame)
+
+	# The mayor, kept inside the disc: the head, and the shoulders as the top half of a wider circle cut off at the disc's bottom
+	middle = (size - 2) / 2
+	draw.ellipse(scaled(middle - 3.4, middle - 6.6, middle + 3.4, middle + 0.2), fill=(255, 255, 255, 255))
+	shoulders = Image.new("L", frame.size, 0)
+	ImageDraw.Draw(shoulders).ellipse(scaled(middle - 6.6, middle + 1.4, middle + 6.6, middle + 14.6), fill=255)
+	inside = Image.new("L", frame.size, 0)
+	ImageDraw.Draw(inside).ellipse(scaled(4, 4, size - 6, size - 6), fill=255)
+	white = Image.new("RGBA", frame.size, (255, 255, 255, 255))
+	white.putalpha(ImageChops.multiply(shoulders, inside))
+	frame.alpha_composite(white)
+
+	# The green dot, outlined in the button's dark ring colour so it reads on the land and the water
+	draw.ellipse(scaled(size - 9, 0.5, size - 2.5, 7), fill=GREEN + (255,), outline=(32, 41, 66, 255), width=SCALE)
+	return finish(frame)
+
+
+def draw_playing_icon_idle():
+	"""Draws the playing now icon at half opacity, for a city whose mayor has it open but is idle (the server says so when they
+	haven't saved or done anything for a while), so it's still there but doesn't look like someone is playing it right now."""
+
+	image = draw_playing_icon()
+	image.putalpha(image.getchannel("A").point(lambda alpha: alpha // 2))
+	return image
 
 
 def draw_count_bubble():
@@ -293,6 +337,8 @@ def make_images():
 		"autosave-notice.png": draw_autosave_notice(),
 		"refresh-notice.png": draw_refresh_notice(),
 		"refresh-bar.png": draw_refresh_bar(),
+		"playing-icon.png": draw_playing_icon(),
+		"playing-icon-idle.png": draw_playing_icon_idle(),
 		"status-saved.png": draw_status(GREEN, "check"),
 		"status-saving.png": draw_status(BLUE, "hourglass"),
 		"status-failed.png": draw_status(RED, "cross"),

@@ -157,6 +157,11 @@ void Bridge::SetClaimHandler(ClaimHandler handler)
 	claimHandler = std::move(handler);
 }
 
+void Bridge::SetPlayingHandler(PlayingHandler handler)
+{
+	playingHandler = std::move(handler);
+}
+
 void Bridge::SetTakeoverHandler(TakeoverHandler handler)
 {
 	takeoverHandler = std::move(handler);
@@ -503,6 +508,29 @@ void Bridge::HandleLine(const std::string& line)
 		if (claimHandler)
 		{
 			claimHandler(false, message["owner"], message["city"], message["path"]);
+		}
+	}
+	else if (type == "playing_reset")
+	{
+		// The launcher's list of cities other players have open right now follows, one "playing" each
+		if (playingHandler)
+		{
+			playingHandler(true, std::string(), 0, 0, false);
+		}
+	}
+	else if (type == "playing")
+	{
+		// The launcher calls the tile's second number y, as the server does; the game calls it z. Launchers that don't send "idle" mean not idle.
+		std::string idle;
+		if (message["idle"] == "true")
+		{
+			idle = " (idle)";
+		}
+		Log::Line("Launcher (playing): " + message["mayor"] + " has " + message["x"] + ", " + message["y"] + " open in " + message["region"] + idle);
+
+		if (playingHandler)
+		{
+			playingHandler(false, message["region"], std::atoi(message["x"].c_str()), std::atoi(message["y"].c_str()), message["idle"] == "true");
 		}
 	}
 	else if (type == "autosave")
