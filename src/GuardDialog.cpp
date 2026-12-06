@@ -2145,7 +2145,11 @@ void GuardDialog::RefreshRegionCity(const SavedRegionCity& city)
 	// In a guard, since GetDirectoryName's string is read by its layout (see GetRegionFolderName)
 	std::string shown;
 	auto readFolder = [&]() { shown = GetRegionFolderName(pRegion); };
-	if (!CrashGuard::Call("reading the region's folder name", readFolder) || shown != city.region)
+	if (!CrashGuard::Call("reading the region's folder name", readFolder))
+	{
+		return;	// the guard logged why
+	}
+	if (shown != city.region)
 	{
 		Log::Line("Not reloading " + where + ", since the region shown is " + shown);
 		return;
