@@ -38,6 +38,8 @@ class cISC4NeighborDeal;
 //     when the city opens, since it doesn't notice by itself that a neighbour was reloaded.
 //   - Synced: tells the launcher once the game has everything that came with the server's copy of the city, so the server
 //     doesn't throw away changes the game never got.
+// - Region view refresh: reads again the cities other mayors save while the player is in the region view, and draws their
+//   pictures again, so their tiles show their new name, population and picture without the region being opened again.
 // - Autosave and its notice: saves the city every few minutes while it's the player's, so their work reaches the server even if
 //   they forget to save. A notice is shown first, because the game freezes for a moment while it saves. It waits while one of
 //   the game's dialogs is open or a disaster is going on, because the game can't save then.
@@ -57,6 +59,7 @@ class GuardDialog final : public cRZBaseSystemService, private cIGZWinProc
 {
 public:
 	using ParentFunction = std::function<cIGZWin*()>;
+	using RegionScreenFunction = std::function<cIGZWin*()>;
 	using SyncedFunction = std::function<void(const std::string& hashcode)>;
 	using AutosavingFunction = std::function<void()>;
 
@@ -69,6 +72,10 @@ public:
 
 	// Called on the game thread with what `PostSynced` posted, once everything posted before it has been done
 	void SetSyncedHandler(SyncedFunction handler);
+
+	// Called on the game thread to find the region screen, the window the region view is drawn in, or nullptr when it isn't there
+	// (eg. while a city is open). Set it before Start().
+	void SetRegionScreenFunction(RegionScreenFunction function);
 
 	// Called on the game thread just before the city is autosaved, so the player can be told why the game pauses for a moment
 	void SetAutosavingHandler(AutosavingFunction handler);
@@ -101,6 +108,11 @@ public:
 	// still the open one, that city is read again from its savegame. This lets the open city see what changed there (eg. power to
 	// spare for a deal) without being loaded again. Safe to call from any thread.
 	void PostNeighborSaved(const std::string& path, int32_t x, int32_t z);
+
+	// Used when the launcher replaced the savegame of the city at tile `x`, `z` in `region` (its folder's name) while no city was open.
+	// On the next frame, if the game is still in that region's view, the city is read again from its savegame and its picture is drawn
+	// again, so its tile shows what changed (see RefreshRegionCity). Safe to call from any thread.
+	void PostRegionCitySaved(const std::string& region, int32_t x, int32_t z);
 
 	// Calls the synced handler with `hashcode` on the next frame. It runs after everything posted before it (eg. a neighbour's
 	// connections and deals), so the launcher learns whether the game really got them before it next saves. Safe to call from any thread.
@@ -200,6 +212,15 @@ private:
 	bool PushAdvice(const std::string& key, uint32_t eventID, const std::vector<std::pair<std::string, std::string>>& globals, bool hasLocation, float x, float z, bool* pShown = nullptr);
 	bool ReloadNeighbor(int32_t x, int32_t z);
 	void ReloadSavedNeighbors(const std::vector<std::pair<int32_t, int32_t>>& tiles);
+
+	// A city whose savegame the launcher replaced while no city was open: its region's folder name and its tile
+	struct SavedRegionCity
+	{
+		std::string region;
+		int32_t x = 0;
+		int32_t z = 0;
+	};
+	void RefreshRegionCity(const SavedRegionCity& city);
 	void RemoveNeighborConnections(const std::vector<Bridge::Connection>& connections);
 	void CountRegionalDemand(bool connectionsChanged);
 	void CheckRegionalDemand();
@@ -260,6 +281,7 @@ private:
 	static bool IsSameSavegame(const std::string& a, const std::string& b);
 
 	ParentFunction getParent;
+	RegionScreenFunction getRegionScreen;
 	SyncedFunction syncedHandler;
 	AutosavingFunction autosavingHandler;
 	bool started = false;
@@ -288,6 +310,7 @@ private:
 	std::vector<PendingDeals> neighborDeals;	// neighbours' new and cancelled deals, until the next frame
 	std::string savedNeighborsPath;	// the open city, and the cities in its region whose savegames were replaced, until the next frame
 	std::vector<std::pair<int32_t, int32_t>> savedNeighborTiles;
+	std::vector<SavedRegionCity> savedRegionCities;	// cities saved by other mayors while no city was open, until the region view is refreshed
 	std::string removedConnectionsPath;	// the open city, and its end of connections its neighbours removed, until the next frame
 	std::vector<Bridge::Connection> removedConnections;
 	std::vector<std::string> syncedHashcodes;	// until the next frame

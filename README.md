@@ -19,6 +19,7 @@ Join a server with the SC4MP Launcher. In game:
 - When a neighbouring mayor saves their city, the open city's demand counts that neighbour's new population and jobs, as if the city had been opened again.
 - While the launcher refreshes the regions, a notice in the middle of the view shows how far it is, with a progress bar.
 - In the region view, a small mayor badge over a city shows that another player has it open right now, faded if the server says they're idle. It moves with the view as it scrolls, and goes when they leave the city.
+- In the region view, the cities other mayors save show their new name, population and picture as soon as the launcher downloads them. The picture needs the version of the game sold today, the one DLL plugins are made for: with another version, it's updated the next time the region view opens.
 - If the launcher closes while you play, the panel's status and an alert say so, since your saves can't reach the server without it.
 - The panel and dialogs hide with the game's UI.
 
