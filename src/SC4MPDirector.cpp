@@ -147,6 +147,7 @@ public:
 			bridge.Send(message);
 		});
 		bridge.SetNeighborSavedHandler([this](const std::string& path, int32_t x, int32_t z) { guard.PostNeighborSaved(path, x, z); });
+		bridge.SetRegionCitySavedHandler([this](const std::string& region, int32_t x, int32_t z) { guard.PostRegionCitySaved(region, x, z); });
 		bridge.SetNeighborDealsHandler([this](const std::string& path, int32_t x, int32_t z, const std::string& title, const std::string& text, const Bridge::NeighborDeals& deals)
 		{
 			guard.PostNeighborDeals(path, x, z, title, text, deals);
@@ -184,6 +185,9 @@ public:
 		chat.Start(
 			[this](const std::string& text) { SendChat(text); },
 			[this](const std::string& command) { SendCommand(command); });
+
+		// The region view's tiles are drawn again in the region screen when the launcher downloads a city other mayors saved
+		guard.SetRegionScreenFunction([]() { return GetSC4AppChild(kGZWin_SC4WinRegionScreen); });
 
 		// The city's view, or the region's for alerts that come after leaving the city (eg. a failed save)
 		guard.Start([]()
