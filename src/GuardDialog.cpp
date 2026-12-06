@@ -2572,6 +2572,7 @@ void GuardDialog::CheckRegionalDemand()
 	{
 		Log::Line("The city's demand didn't change again once the game handled the new connections, so nothing was counted twice");
 	}
+}
 
 // Reads the city at tile `x`, `z` again from its savegame, which the launcher replaced. Returns false, after logging why, if the region has
 // no city there (eg. it was founded after the region was loaded), or if the game couldn't read the savegame back. `what` is what the log
