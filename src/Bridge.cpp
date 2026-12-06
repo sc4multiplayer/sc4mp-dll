@@ -187,6 +187,11 @@ void Bridge::SetNeighborSavedHandler(NeighborSavedHandler handler)
 	neighborSavedHandler = std::move(handler);
 }
 
+void Bridge::SetRegionCitySavedHandler(RegionCitySavedHandler handler)
+{
+	regionCitySavedHandler = std::move(handler);
+}
+
 void Bridge::SetAutosaveHandler(AutosaveHandler handler)
 {
 	autosaveHandler = std::move(handler);
@@ -601,6 +606,14 @@ void Bridge::HandleLine(const std::string& line)
 		if (neighborSavedHandler)
 		{
 			neighborSavedHandler(message["path"], std::atoi(message["x"].c_str()), std::atoi(message["z"].c_str()));
+		}
+	}
+	else if (type == "region_city_saved")
+	{
+		// A city was saved by its mayor and downloaded while no city was open. Not logged here, since the game thread logs what it did with it.
+		if (regionCitySavedHandler)
+		{
+			regionCitySavedHandler(message["region"], std::atoi(message["x"].c_str()), std::atoi(message["z"].c_str()));
 		}
 	}
 	else if (type == "neighbor_deals")

@@ -130,6 +130,11 @@ public:
 	using NeighborSavedHandler = std::function<void(const std::string& path, int32_t x, int32_t z)>;
 	void SetNeighborSavedHandler(NeighborSavedHandler handler);
 
+	// The launcher replaced the savegame of the city at tile `x`, `z` in `region` (the region's folder name, eg. "Hills") while no city
+	// was open, so the region view can show what changed there. Called on the bridge thread. Set it before Start().
+	using RegionCitySavedHandler = std::function<void(const std::string& region, int32_t x, int32_t z)>;
+	void SetRegionCitySavedHandler(RegionCitySavedHandler handler);
+
 	// Called on the bridge thread when the launcher says to save the city saved at `path` every `minutes` minutes (0 for
 	// never), and right away with `now` (eg. a city the player just established, to claim it). Set it before Start().
 	using AutosaveHandler = std::function<void(const std::string& path, int32_t minutes, bool now)>;
@@ -178,6 +183,7 @@ private:
 	NeighborConnectionsHandler neighborConnectionsHandler;
 	NeighborDealsHandler neighborDealsHandler;
 	NeighborSavedHandler neighborSavedHandler;
+	RegionCitySavedHandler regionCitySavedHandler;
 	NeighborConnectionsRemovedHandler neighborConnectionsRemovedHandler;
 	SyncedHandler syncedHandler;
 	AlertHandler alertHandler;

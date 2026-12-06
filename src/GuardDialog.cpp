@@ -7,6 +7,7 @@
 
 #include "cGZMessage.h"
 #include "cGZPersistResourceKey.h"
+#include "cIGZBuffer.h"
 #include "cIGZCOM.h"
 #include "cIGZFrameWork.h"
 #include "cIGZWin.h"
@@ -29,10 +30,12 @@
 #include "cRZBaseString.h"
 #include "cRZCOMDllDirector.h"
 #include "GZServPtrs.h"
+#include "SC4String.h"
 #include "SC4UI.h"
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <iterator>
 #include <list>
 #include <map>
@@ -92,6 +95,56 @@ static constexpr uint32_t kRefreshBarID = 0x7B3E9AE8;
 static constexpr int32_t kRefreshBarWidth = 288;	// the bar's width in ui/RefreshDialog.ui, when the refresh is done
 static constexpr int32_t kRefreshBarMinimumWidth = 4;	// its image's width: the game draws the image wrong in a bar narrower than it
 static constexpr ULONGLONG kRefreshNoticeMaximum = 300000;	// milliseconds the notice stays up without word from the launcher, in case it never says the refresh is over
+
+// --- Region view refresh ---
+
+// Reloading a city doesn't change its picture in the region view: the region screen makes the pictures from the savegames once, when
+// it's made. So SC4MP draws a reloaded city's picture again the way the game's Delete City button draws a deleted city's tile, reading
+// these places in the game's memory and calling the game's own functions below (found by decompiling the game: sc4-region-sync's notes
+// on the region view's pictures, https://github.com/mbworth/sc4-region-sync/blob/master/docs/research/region-view-thumbnail-641.md,
+// and cSC4WinRegionScreen in https://github.com/codingncaffeine/Open-City-Builder):
+//  -> all of these places are the ones in SimCity 4 1.1.641, the version every copy sold today has. Another version of the game, or a
+//     mod that replaces the region screen, could have anything there
+//  -> so nothing is read or called there unless the first 4 bytes of the region screen and of the region view in it, the addresses of
+//     the game's tables of functions for those kinds of windows, are the ones that version has. Otherwise the picture is left as it was
+//     until the region view opens again, as without SC4MP
+//  -> the region screen keeps the region view at 0xE0, and one record (0x80 bytes) per city, in a list from the first address to the
+//     second. A record has the city's place in the region (x and z, in tiles, the same numbers the launcher sends), its size (a city
+//     is 1, 2 or 4 tiles wide), and its pictures: the one the view draws and its mask (which of its pixels are the city), then the
+//     transportation view's picture and its mask
+static constexpr uintptr_t kRegionScreenFunctionTable = 0x00AB9260;
+static constexpr uintptr_t kRegionViewFunctionTable = 0x00AB9658;
+static constexpr size_t kRegionScreenViewOffset = 0xE0;
+static constexpr size_t kRegionScreenCitiesOffset = 0x118;	// the address of the first city's record
+static constexpr size_t kRegionScreenCitiesEndOffset = 0x11C;	// the address just after the last one
+static constexpr size_t kRegionCitySize = 0x80;
+static constexpr size_t kMaxRegionCities = 16384;	// far more cities than any region has, so a longer list means it isn't the list
+static constexpr size_t kRegionCityXOffset = 0x08;
+static constexpr size_t kRegionCityZOffset = 0x0C;
+static constexpr size_t kRegionCitySizeOffset = 0x18;	// one byte: 0, 1 or 2, for a city 1, 2 or 4 tiles wide
+static constexpr size_t kRegionCityPictureOffset = 0x1C;	// four cIGZBuffer pointers: the picture, its mask, the transportation view's picture and its mask
+static constexpr int32_t kMaxRegionCityPicture = 4096;	// far bigger than any city's picture, in pixels
+
+// The game's own functions, at these places in 1.1.641, that the Delete City button calls for a city's record, and the one the region
+// screen reads a city's pictures from its savegame with when it's made:
+//  -> SetDefaultPictures(screen, record): puts the default pictures for a city of its size on the record, as for a deleted city
+//  -> LoadCityPictures(path, picture, mask, transportation picture, its mask): reads them from the savegame at `path`, each with a
+//     reference for the caller to release. It returns 0 if it can't read the first one
+//  -> RebuildCityPictures(screen, record): makes what the view draws from them. They're replaced by copies fitted to the city's place
+//     on the map, the mask is put into the picture, and the shape the mouse is checked against and the name label's point are worked
+//     out again
+//  -> UpdateViewCity(view, record): makes the view draw every tile again, and puts the city's airport and seaport icons on it again
+//  -> UpdateRegionPopulation(screen): the region's total population, which the city's new population changes
+using SetDefaultPicturesFunction = void(__thiscall*)(void* pScreen, void* pRecord);
+using LoadCityPicturesFunction = uint8_t(__cdecl*)(const cIGZString* pPath, cIGZBuffer** ppPicture, cIGZBuffer** ppMask, cIGZBuffer** ppTransportationPicture, cIGZBuffer** ppTransportationMask);
+using RebuildCityPicturesFunction = void(__thiscall*)(void* pScreen, void* pRecord);
+using UpdateViewCityFunction = void(__thiscall*)(void* pView, void* pRecord);
+using UpdateRegionPopulationFunction = void(__thiscall*)(void* pScreen);
+static constexpr uintptr_t kSetDefaultPictures = 0x007ABB80;
+static constexpr uintptr_t kLoadCityPictures = 0x005DDA40;
+static constexpr uintptr_t kRebuildCityPictures = 0x007AE510;
+static constexpr uintptr_t kUpdateViewCity = 0x007B5430;
+static constexpr uintptr_t kUpdateRegionPopulation = 0x007AEC00;
 
 // --- Advisor advice ---
 
@@ -246,6 +299,11 @@ void GuardDialog::SetSyncedHandler(SyncedFunction handler)
 	syncedHandler = std::move(handler);
 }
 
+void GuardDialog::SetRegionScreenFunction(RegionScreenFunction function)
+{
+	getRegionScreen = std::move(function);
+}
+
 void GuardDialog::Stop()
 {
 	if (!started)
@@ -367,6 +425,25 @@ void GuardDialog::PostNeighborSaved(const std::string& path, int32_t x, int32_t 
 	{
 		savedNeighborTiles.emplace_back(x, z);
 	}
+}
+
+void GuardDialog::PostRegionCitySaved(const std::string& region, int32_t x, int32_t z)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+
+	for (const SavedRegionCity& waiting : savedRegionCities)
+	{
+		if (waiting.region == region && waiting.x == x && waiting.z == z)
+		{
+			return;	// already waiting, eg. saved again before the region view could be refreshed
+		}
+	}
+
+	SavedRegionCity city;
+	city.region = region;
+	city.x = x;
+	city.z = z;
+	savedRegionCities.push_back(city);
 }
 
 void GuardDialog::PostSynced(const std::string& hashcode)
@@ -898,6 +975,7 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	std::vector<PendingDeals> newNeighborDeals;
 	std::string newSavedNeighborsPath;
 	std::vector<std::pair<int32_t, int32_t>> newSavedNeighborTiles;
+	std::vector<SavedRegionCity> newSavedRegionCities;
 	std::string newRemovedConnectionsPath;
 	std::vector<Bridge::Connection> newRemovedConnections;
 	std::vector<std::string> newSyncedHashcodes;
@@ -918,6 +996,7 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 		newNeighborDeals.swap(neighborDeals);
 		newSavedNeighborsPath.swap(savedNeighborsPath);
 		newSavedNeighborTiles.swap(savedNeighborTiles);
+		newSavedRegionCities.swap(savedRegionCities);
 		newRemovedConnectionsPath.swap(removedConnectionsPath);
 		newRemovedConnections.swap(removedConnections);
 		newSyncedHashcodes.swap(syncedHashcodes);
@@ -951,6 +1030,12 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	{
 		auto reload = [&]() { ReloadSavedNeighbors(newSavedNeighborTiles); };
 		GuardedCall("reloading the cities saved by other mayors", reload);
+	}
+
+	// Cities other mayors saved while no city was open, so their tiles in the region view show what changed
+	for (const SavedRegionCity& city : newSavedRegionCities)
+	{
+		RefreshRegionCity(city);
 	}
 
 	// The open city's end of connections its neighbours removed (after the neighbours are reloaded, above)
@@ -1787,6 +1872,306 @@ void GuardDialog::ReloadSavedNeighbors(const std::vector<std::pair<int32_t, int3
 	}
 }
 
+// Reads the city at tile `x`, `z` again from its savegame, which the launcher replaced. Returns false, after logging why, if the region has
+// no city there (eg. it was founded after the region was loaded), or if the game couldn't read the savegame back. `what` is what the log
+// calls the city (eg. "neighbour").
+static bool ReloadRegionalCity(cISC4Region* pRegion, int32_t x, int32_t z, const std::string& what)
+{
+	// The pinned gzcom-dll says GetCity returns a cISC4RegionalCity*, but the game really returns the region's own reference to the
+	// city, and its ReloadCity takes that same kind of reference. Here the pointer the region gave is only handed straight back to the
+	// region, so its real type doesn't matter. This was checked in game.
+	cISC4RegionalCity* pCity = pRegion->GetCity(static_cast<uint32_t>(x), static_cast<uint32_t>(z));
+	if (!pCity)
+	{
+		Log::Line("Unable to find the " + what + " at " + std::to_string(x) + ", " + std::to_string(z));
+		return false;
+	}
+	pRegion->ReloadCity(pCity);	// returns nothing in the game, whatever the pinned header says
+
+	// The game takes the city out of the region before reading its savegame again, and leaves it out if it can't read it
+	if (!pRegion->GetCity(static_cast<uint32_t>(x), static_cast<uint32_t>(z)))
+	{
+		Log::Line("The " + what + " at " + std::to_string(x) + ", " + std::to_string(z) + " couldn't be read back after reloading it, so it's missing from the region");
+		return false;
+	}
+	return true;
+}
+
+// Whether `pScreen` is the region screen of the game version the places in it were found in (see kRegionScreenFunctionTable)
+static bool IsKnownRegionScreen(cIGZWin* pScreen)
+{
+	if (!pScreen)
+	{
+		return false;
+	}
+	return *reinterpret_cast<const uintptr_t*>(pScreen) == kRegionScreenFunctionTable;
+}
+
+// Finds the region screen's list of city records (see kRegionScreenFunctionTable). Returns false if `pScreen` isn't the region screen
+// of the game version it was found in, or the list doesn't look like one, so nothing is read from it.
+static bool GetRegionCities(cIGZWin* pScreen, uint8_t*& pCities, size_t& count)
+{
+	if (!IsKnownRegionScreen(pScreen))
+	{
+		return false;
+	}
+
+	const uint8_t* pBytes = reinterpret_cast<const uint8_t*>(pScreen);
+	uintptr_t first = *reinterpret_cast<const uintptr_t*>(pBytes + kRegionScreenCitiesOffset);
+	uintptr_t end = *reinterpret_cast<const uintptr_t*>(pBytes + kRegionScreenCitiesEndOffset);
+	// Both are 0 in a region without cities
+	if ((first == 0 && end != 0) || end < first || (end - first) % kRegionCitySize != 0 || (end - first) / kRegionCitySize > kMaxRegionCities)
+	{
+		return false;
+	}
+
+	pCities = reinterpret_cast<uint8_t*>(first);
+	count = (end - first) / kRegionCitySize;
+	return true;
+}
+
+// The region's folder name (eg. "Hills"), which the launcher names a region by, as the server does. The game's name for the region is
+// different, since the launcher puts "[SC4MP] " in front of it. GetDirectoryName really returns the game's own string, which starts like
+// a cIGZString, as the pinned gzcom-dll's SC4String says. Only the part after the last slash is kept, in case it's ever a longer path.
+static std::string GetRegionFolderName(cISC4Region* pRegion)
+{
+	SC4String* pDirectory = pRegion->GetDirectoryName();
+	if (!pDirectory)
+	{
+		return std::string();
+	}
+
+	std::string folder = Text::ToUtf8(pDirectory->AsIGZString()->ToChar());
+	size_t slash = folder.find_last_of("\\/");
+	if (slash != std::string::npos)
+	{
+		folder = folder.substr(slash + 1);
+	}
+	return folder;
+}
+
+// A picture's size for the log, eg. "256 by 187"
+static std::string PictureSize(cIGZBuffer* pPicture)
+{
+	return std::to_string(pPicture->Width()) + " by " + std::to_string(pPicture->Height());
+}
+
+static bool IsSameSize(cIGZBuffer* pFirst, cIGZBuffer* pSecond)
+{
+	return pFirst->Width() == pSecond->Width() && pFirst->Height() == pSecond->Height();
+}
+
+static void ReleasePicture(cIGZBuffer*& pPicture)
+{
+	if (pPicture)
+	{
+		pPicture->Release();
+		pPicture = nullptr;
+	}
+}
+
+// Draws the picture of the city at tile `x`, `z` in the region view again from its savegame, once the city has been reloaded. It does
+// what the game's Delete City button does to a deleted city's tile, but with the savegame's pictures instead of the default ones, the
+// way the region screen puts them on the tile when it's made. Returns what it did, for the log.
+//
+// Nothing is changed until everything it needs is found and checked, so a region screen SC4MP doesn't know is left as it was.
+static std::string RedrawRegionCity(cIGZWin* pScreen, cISC4Region* pRegion, int32_t x, int32_t z)
+{
+	if (!IsKnownRegionScreen(pScreen))
+	{
+		char found[16]{};
+		std::snprintf(found, sizeof(found), "%08X", static_cast<uint32_t>(*reinterpret_cast<const uintptr_t*>(pScreen)));
+		return std::string("left its picture as it was, since the region screen isn't the one SC4MP knows (") + found + "), eg. another version of the game";
+	}
+	uint8_t* pScreenBytes = reinterpret_cast<uint8_t*>(pScreen);
+	void* pView = *reinterpret_cast<void**>(pScreenBytes + kRegionScreenViewOffset);
+	if (!pView || *reinterpret_cast<const uintptr_t*>(pView) != kRegionViewFunctionTable)
+	{
+		return "left its picture as it was, since the region screen's view isn't the one SC4MP knows";
+	}
+
+	uint8_t* pCities = nullptr;
+	size_t cityCount = 0;
+	if (!GetRegionCities(pScreen, pCities, cityCount))
+	{
+		return "left its picture as it was, since the region screen's list of cities isn't the one SC4MP knows";
+	}
+	uint8_t* pRecord = nullptr;
+	for (size_t i = 0; i < cityCount; i++)
+	{
+		uint8_t* pCandidate = pCities + i * kRegionCitySize;
+		if (*reinterpret_cast<const int32_t*>(pCandidate + kRegionCityXOffset) == x && *reinterpret_cast<const int32_t*>(pCandidate + kRegionCityZOffset) == z)
+		{
+			pRecord = pCandidate;
+			break;
+		}
+	}
+	if (!pRecord)
+	{
+		return "left its picture as it was, since the region screen has no record of a city there";
+	}
+
+	// Every city's record has a picture (the default one, if nothing else), so a record without one isn't the kind SC4MP knows
+	cIGZBuffer** ppPictures = reinterpret_cast<cIGZBuffer**>(pRecord + kRegionCityPictureOffset);	// the picture, its mask, the transportation view's picture and its mask
+	if (pRecord[kRegionCitySizeOffset] > 2 || !ppPictures[0])
+	{
+		return "left its picture as it was, since its record in the region screen isn't the kind SC4MP knows";
+	}
+
+	// The savegame's path, from the reloaded city, as the region screen gets it. GetCity really returns the region's own reference to the
+	// city (see ReloadRegionalCity), which holds the pointer to the city first. What GetCitySaveFilePath returns isn't used, since the game
+	// itself only checks whether the path is empty.
+	cISC4RegionalCity* pReference = pRegion->GetCity(static_cast<uint32_t>(x), static_cast<uint32_t>(z));
+	cISC4RegionalCity* pCity = nullptr;
+	if (pReference)
+	{
+		pCity = *reinterpret_cast<cISC4RegionalCity**>(pReference);
+	}
+	cRZBaseString path;
+	if (pCity)
+	{
+		pCity->GetCitySaveFilePath(path);
+	}
+	if (path.Strlen() == 0)
+	{
+		return "left its picture as it was, since its savegame's path is unknown";
+	}
+
+	// The same checks as the region screen makes when it's made, which puts the default pictures on the tile instead. The server doesn't
+	// check the pictures in pushed savegames, and some had the wrong ones (sc4multiplayer/sc4mp-server#297).
+	//  -> the picture and its mask must be the same size, since the mask is put into the picture
+	//  -> the transportation view's picture is only kept with its mask, both the size of the picture
+	//  -> SC4MP also puts the default pictures on the tile if there's no mask, or the picture is far bigger than any city's, since the
+	//     game would make what the view draws from them, and the savegame is broken then
+	cIGZBuffer* pPicture = nullptr;
+	cIGZBuffer* pMask = nullptr;
+	cIGZBuffer* pTransportationPicture = nullptr;
+	cIGZBuffer* pTransportationMask = nullptr;
+	bool loaded = reinterpret_cast<LoadCityPicturesFunction>(kLoadCityPictures)(&path, &pPicture, &pMask, &pTransportationPicture, &pTransportationMask) != 0;
+	std::string wrong;	// why the default pictures go on the tile, if they do
+	if (!loaded || !pPicture || !pMask)
+	{
+		wrong = "its savegame has no picture";
+	}
+	else if (!IsSameSize(pPicture, pMask))
+	{
+		wrong = "its savegame's picture is " + PictureSize(pPicture) + " and its mask " + PictureSize(pMask);
+	}
+	else if (pPicture->Width() < 1 || pPicture->Height() < 1 || pPicture->Width() > kMaxRegionCityPicture || pPicture->Height() > kMaxRegionCityPicture)
+	{
+		wrong = "its savegame's picture is " + PictureSize(pPicture);
+	}
+	if (!wrong.empty() || !pTransportationPicture || !pTransportationMask || !IsSameSize(pTransportationPicture, pTransportationMask) || !IsSameSize(pPicture, pTransportationPicture))
+	{
+		ReleasePicture(pTransportationPicture);
+		ReleasePicture(pTransportationMask);
+	}
+
+	std::string done;
+	if (wrong.empty())
+	{
+		// In place of the record's own pictures, with the references LoadCityPictures gave, as the region screen does when it's made
+		done = "drew its picture again from its savegame (" + PictureSize(pPicture) + ")";
+		cIGZBuffer* pictures[] = { pPicture, pMask, pTransportationPicture, pTransportationMask };
+		for (size_t i = 0; i < 4; i++)
+		{
+			ReleasePicture(ppPictures[i]);
+			ppPictures[i] = pictures[i];
+		}
+	}
+	else
+	{
+		done = "drew the default picture in its place, since " + wrong;
+		ReleasePicture(pPicture);
+		ReleasePicture(pMask);
+		reinterpret_cast<SetDefaultPicturesFunction>(kSetDefaultPictures)(pScreen, pRecord);
+	}
+	reinterpret_cast<RebuildCityPicturesFunction>(kRebuildCityPictures)(pScreen, pRecord);
+	reinterpret_cast<UpdateViewCityFunction>(kUpdateViewCity)(pView, pRecord);
+	reinterpret_cast<UpdateRegionPopulationFunction>(kUpdateRegionPopulation)(pScreen);
+	return done;
+}
+
+// Reads a city another mayor saved again from its savegame, which the launcher replaced while no city was open, so its tile in the region
+// view shows its new name and population (and what shows when the mouse is over it), then draws its picture again. Only while the game
+// shows that region's view, so never while a city is open or opening: the player's click on a city and this both run on the game thread.
+// Logs one line saying what it did.
+void GuardDialog::RefreshRegionCity(const SavedRegionCity& city)
+{
+	std::string where = "the region view's city at " + std::to_string(city.x) + ", " + std::to_string(city.z) + " in " + city.region;
+
+	cISC4AppPtr pApp;
+	cISC4Region* pRegion = nullptr;
+	if (pApp)
+	{
+		pRegion = pApp->GetRegion();
+	}
+	if (!pRegion)
+	{
+		Log::Line("Not reloading " + where + ", since no region is loaded");
+		return;
+	}
+	if (pApp->GetCity())
+	{
+		Log::Line("Not reloading " + where + ", since a city is open");
+		return;
+	}
+
+	cIGZWin* pScreen = nullptr;
+	if (getRegionScreen)
+	{
+		pScreen = getRegionScreen();
+	}
+	if (!pScreen || !pScreen->IsVisible())
+	{
+		Log::Line("Not reloading " + where + ", since the region view isn't shown");
+		return;
+	}
+
+	// The launcher is putting every city in the regions again, and the player opens the region again once it's done
+	if (pRefreshWin)
+	{
+		Log::Line("Not reloading " + where + ", since the launcher is refreshing the regions");
+		return;
+	}
+
+	// Tried again on a later frame, once the player has answered the game's dialog (eg. the one to delete a city)
+	if (IsGameModal())
+	{
+		PostRegionCitySaved(city.region, city.x, city.z);
+		return;
+	}
+
+	// In a guard, since GetDirectoryName's string is read by its layout (see GetRegionFolderName)
+	std::string shown;
+	auto readFolder = [&]() { shown = GetRegionFolderName(pRegion); };
+	if (!CrashGuard::Call("reading the region's folder name", readFolder))
+	{
+		return;	// the guard logged why
+	}
+	if (shown != city.region)
+	{
+		Log::Line("Not reloading " + where + ", since the region shown is " + shown);
+		return;
+	}
+
+	// A city that can't be read back is left out of the region, as the game leaves it, and its picture is left as it was
+	bool reloaded = false;
+	auto reload = [&]() { reloaded = ReloadRegionalCity(pRegion, city.x, city.z, "region view's city"); };
+	if (!GuardedCall("reloading a city in the region view", reload) || !reloaded)
+	{
+		return;	// the guard or ReloadRegionalCity logged why
+	}
+
+	std::string picture;
+	auto redraw = [&]() { picture = RedrawRegionCity(pScreen, pRegion, city.x, city.z); };
+	if (!GuardedCall("drawing a city's picture again in the region view", redraw))
+	{
+		picture = "drawing its picture again went wrong, so the tile may look wrong until the region view opens again";
+	}
+	Log::Line("Reloaded " + where + ", and " + picture);
+}
+
 // Removes the open city's end of connections its neighbours removed
 void GuardDialog::RemoveNeighborConnections(const std::vector<Bridge::Connection>& connections)
 {
@@ -2219,21 +2604,8 @@ bool GuardDialog::ReloadNeighbor(int32_t x, int32_t z)
 		return false;
 	}
 
-	// The pinned gzcom-dll says GetCity returns a cISC4RegionalCity*, but the game really returns the region's own reference to the
-	// city, and its ReloadCity takes that same kind of reference. We never use the pointer ourselves: we only hand the pointer the
-	// region gave us straight back to the region, so its real type doesn't matter here. This was checked in game.
-	cISC4RegionalCity* pNeighbor = pRegion->GetCity(static_cast<uint32_t>(x), static_cast<uint32_t>(z));
-	if (!pNeighbor)
+	if (!ReloadRegionalCity(pRegion, x, z, "neighbour"))
 	{
-		Log::Line("Unable to find the neighbour at " + std::to_string(x) + ", " + std::to_string(z));
-		return false;
-	}
-	pRegion->ReloadCity(pNeighbor);	// returns nothing in the game, whatever the pinned header says
-
-	// The game takes the city out of the region before reading its savegame again, and leaves it out if it can't read it
-	if (!pRegion->GetCity(static_cast<uint32_t>(x), static_cast<uint32_t>(z)))
-	{
-		Log::Line("The neighbour at " + std::to_string(x) + ", " + std::to_string(z) + " couldn't be read back after reloading it, so it's missing from the region");
 		return false;
 	}
 	Log::Line("Reloaded the neighbour at " + std::to_string(x) + ", " + std::to_string(z));
