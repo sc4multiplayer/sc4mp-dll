@@ -2005,15 +2005,19 @@ void GuardDialog::ReloadSavedNeighbors(const std::vector<std::pair<int32_t, int3
 // the old numbers, as the one it counted, so demand stays as it was. So after neighbours are reloaded, this has the game count them
 // again the same way, by handing its demand simulator the message for a new connection (see kSC4MessageNeighborConnectionCreated).
 //  -> Nothing is counted twice: the game takes away what it counted last time before it adds what the neighbours have now.
-//  -> The DLL doesn't add the change itself: the game would add it again with the next connection anyone builds or removes, since
-//     it would still take away the old record's numbers.
+//  -> The DLL doesn't add the difference itself: the game would add it again with the next connection anyone builds or removes,
+//     since it would still take away the old record's numbers.
 //  -> Only established cities connected to the open one count, the same ones as when the city opens.
 // `connectionsChanged` says whether connections were also built or removed this frame. The game counts again for those itself, but
 // only later, since it posts its messages, so the next frame logs whether that added anything (see CheckRegionalDemand).
 void GuardDialog::CountRegionalDemand(bool connectionsChanged)
 {
 	cISC4AppPtr pApp;
-	cISC4City* pCity = pApp->GetCity();
+	cISC4City* pCity = nullptr;
+	if (pApp)
+	{
+		pCity = pApp->GetCity();
+	}
 	if (!pCity || !pCity->GetEstablished())
 	{
 		return;
