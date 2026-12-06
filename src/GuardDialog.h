@@ -34,6 +34,8 @@ class cISC4NeighborDeal;
 //   - Adding and cancelling deals: copies the deals a neighbour made with the open city, and cancels the ones it cancelled.
 //   - Advisor advice and Decline: the game's advisors tell the player what changed, like the game's own advice. The Decline link
 //     cancels the deals the latest advice was about, so the player stays in control of their budget.
+//   - Regional demand: has the game count the reloaded neighbours' population and jobs in the open city's demand again, as it does
+//     when the city opens, since it doesn't notice by itself that a neighbour was reloaded.
 //   - Synced: tells the launcher once the game has everything that came with the server's copy of the city, so the server
 //     doesn't throw away changes the game never got.
 // - Autosave and its notice: saves the city every few minutes while it's the player's, so their work reaches the server even if
@@ -199,6 +201,8 @@ private:
 	bool ReloadNeighbor(int32_t x, int32_t z);
 	void ReloadSavedNeighbors(const std::vector<std::pair<int32_t, int32_t>>& tiles);
 	void RemoveNeighborConnections(const std::vector<Bridge::Connection>& connections);
+	void CountRegionalDemand(bool connectionsChanged);
+	void CheckRegionalDemand();
 
 	struct PendingDeals
 	{
@@ -288,6 +292,8 @@ private:
 	std::vector<Bridge::Connection> removedConnections;
 	std::vector<std::string> syncedHashcodes;	// until the next frame
 	std::map<std::pair<int32_t, int32_t>, bool> reloadedNeighbors;	// the neighbours reloaded this frame, and whether it worked
+	std::string regionalDemandCheckPath;	// the open city, and its regional demand by kind right after the reloaded neighbours were
+	std::map<uint32_t, float> regionalDemandToCheck;	// counted, until the next frame checks the game didn't count them again (see CheckRegionalDemand)
 	bool syncFailed = false;	// something posted before the next synced hashcode failed or was skipped, so the game doesn't have all of it
 	std::map<std::string, ULONGLONG> lastAdviceTimes;	// when each kind of advice was last shown
 	std::vector<int32_t> declinableDeals;	// the deals the last new deal advice was about, and the neighbour they're with
