@@ -15,6 +15,9 @@
 #include "cISC4AdvisorSystem.h"
 #include "cISC4App.h"
 #include "cISC4City.h"
+#include "cISC4Demand.h"
+#include "cISC4DemandSimulator.h"
+#include "cIGZMessageTarget2.h"
 #include "cISCLua.h"
 #include "SCLuaUtil.h"
 #include "cISC4Simulator.h"
@@ -28,11 +31,14 @@
 #include "cRZAutoRefCount.h"
 #include "cRZBaseString.h"
 #include "cRZCOMDllDirector.h"
+#include "GZCLSIDDefs.h"
 #include "GZServPtrs.h"
 #include "SC4UI.h"
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <cstdio>
 #include <iterator>
 #include <list>
 #include <map>
@@ -126,6 +132,35 @@ static constexpr uint32_t kSC4MessageRegionalCityChanged = 0xCA63D517;
 // know which bit means which, so either one counts as ended. Ended deals are skipped: the game removes them at the end of the month,
 // and a new deal of the same type takes their place, so they must not count as the deal the city has.
 static constexpr int32_t kDealEndedFlags = 0x4 | 0x40;
+
+// --- Regional demand ---
+
+// The message the neighbours simulator posts when a connection to a neighbour is built (or 0xEA0D163E when one is removed). The
+// demand simulator then counts the neighbours again: it adds what the connected neighbours have now, and takes away what the ones
+// it counted last time have now. It's the only time the game counts them again after the city opens (each month it only adds its
+// own guess of how much they grew). Found by decompiling the game, which reads nothing else from the message.
+static constexpr uint32_t kSC4MessageNeighborConnectionCreated = 0x8A0D15DA;
+
+// Where the game keeps the neighbours' share of each kind of demand: GetDemand(kind, kRegionalDemandIndex). GetDemand(kind, 0) is
+// the city's own share, which the game saves as the city's population, so the DLL only ever reads how the neighbours count from it.
+static constexpr uint32_t kRegionalDemandIndex = 0x10000;
+
+// The kinds of demand the game counts the neighbours in: the 12 R, C and I groups, then the 27 kinds of workers and jobs it works
+// out from them, as found and checked in game by sc4-region-sync (docs/OPEN-QUESTIONS.md, Q19). They're only used to log what
+// changed, since the game's own count covers every kind it has, including any a mod adds.
+static constexpr uint32_t kRegionalDemandKinds[] = {
+	0x1010, 0x1020, 0x1030,	// R$, R$$, R$$$
+	0x3110, 0x3120, 0x3130,	// CS$, CS$$, CS$$$
+	0x3320, 0x3330,	// CO$$, CO$$$
+	0x4100, 0x4200, 0x4300, 0x4400,	// I-R, I-D, I-M, I-HT
+	0x1011, 0x1021, 0x1031,
+	0x2010, 0x2020, 0x2030,
+	0x2111, 0x2112, 0x2113, 0x2114,
+	0x2121, 0x2122, 0x2123, 0x2124,
+	0x2131, 0x2132, 0x2133, 0x2134,
+	0x3111, 0x3121, 0x3131, 0x3321, 0x3331,
+	0x4101, 0x4201, 0x4301, 0x4401,
+};
 
 // Splits text into lines that fit `width` pixels, breaking at spaces, and inside a word only if it's longer than a line
 static std::vector<std::wstring> WrapToWidth(const std::wstring& text, int32_t width)
@@ -450,6 +485,153 @@ static cISC4NeighborsSimulator* GetNeighborsSimulator(cISC4City* pCity)
 	return reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());
 }
 
+// One kind of demand the game counts the open city's neighbours in (see kRegionalDemandKinds)
+struct RegionalDemand
+{
+	uint32_t kind = 0;
+	bool supply = true;	// whether the neighbours count as supply (eg. workers for the city's jobs), or as demand (eg. jobs for its workers)
+	float value = 0;	// what the game counts for the neighbours, with what it adds on its next tick
+	float counted = 0;	// what the connected neighbours have, as the game counts it (see SumConnectedNeighbors)
+	float saved = 0;	// what the connected neighbours have in their savegames
+};
+
+// The open city's demand that comes from its neighbours, for each kind in kRegionalDemandKinds that the game counts them in.
+// `pCity` must not be null.
+static std::vector<RegionalDemand> ReadRegionalDemand(cISC4City* pCity)
+{
+	std::vector<RegionalDemand> demands;
+	cISC4DemandSimulator* pDemandSimulator = pCity->GetDemandSimulator();
+	if (!pDemandSimulator)
+	{
+		return demands;
+	}
+
+	for (uint32_t kind : kRegionalDemandKinds)
+	{
+		// The city's own share says how the neighbours count, as the game reads it. GetDemand doesn't add a reference, so neither
+		// is released.
+		cISC4Demand* pOwn = pDemandSimulator->GetDemand(kind, 0);
+		cISC4Demand* pRegional = pDemandSimulator->GetDemand(kind, kRegionalDemandIndex);
+		if (!pOwn || !pRegional)
+		{
+			continue;
+		}
+
+		// What the game adds waits as new supply (or demand) until its next tick, so it's read too, as the game does when it counts
+		RegionalDemand demand;
+		demand.kind = kind;
+		uint32_t regionUse = pOwn->GetRegionUse();
+		if (regionUse == 1)
+		{
+			demand.value = pRegional->QuerySupplyValue() + pRegional->QueryNewSupply();
+		}
+		else if (regionUse == 2)
+		{
+			demand.supply = false;
+			demand.value = pRegional->QueryDemandValue() + pRegional->QueryNewDemand();
+		}
+		else
+		{
+			continue;	// the game doesn't count the neighbours in this kind
+		}
+		demands.push_back(demand);
+	}
+	return demands;
+}
+
+// Adds up what the open city's neighbours have of each kind in `demands`, the way the game does: over the established cities
+// connected to the open one, directly or through other cities, and not the open city itself. `counted` is what the game counts,
+// which includes its own guess of how much a neighbour grew since it was saved, and `saved` is what the neighbour's savegame says.
+// Returns how many cities that is. `pCity` must not be null.
+static int32_t SumConnectedNeighbors(cISC4City* pCity, std::vector<RegionalDemand>& demands)
+{
+	cISC4NeighborsSimulator* pSimulator = GetNeighborsSimulator(pCity);
+	cISC4AppPtr pApp;
+	if (!pSimulator || !pApp)
+	{
+		return 0;
+	}
+	cISC4RegionalCity* pOpenCity = pApp->GetRegionalCity();
+
+	int32_t count = 0;
+	SC4List<cISC4RegionalCity*> cities;
+	pSimulator->GetAllConnectedCities(cities, false);
+	cities.ForEach([&](cISC4RegionalCity*& pNeighbor)
+	{
+		if (!pNeighbor || pNeighbor == pOpenCity)
+		{
+			return;
+		}
+		count++;
+		for (RegionalDemand& demand : demands)
+		{
+			demand.counted += static_cast<float>(pNeighbor->GetExtrapolatedPopulation(demand.kind));
+			demand.saved += static_cast<float>(pNeighbor->GetPopulation(demand.kind));
+		}
+	});
+	return count;
+}
+
+// A kind of regional demand for the log, eg. "0x1010 (supply)"
+static std::string RegionalDemandText(const RegionalDemand& demand)
+{
+	char text[32]{};
+	if (demand.supply)
+	{
+		std::snprintf(text, sizeof(text), "0x%04X (supply)", demand.kind);
+	}
+	else
+	{
+		std::snprintf(text, sizeof(text), "0x%04X (demand)", demand.kind);
+	}
+	return text;
+}
+
+// A number of people or jobs for the log, rounded to a whole one
+static std::string WholeNumber(float value)
+{
+	char text[32]{};
+	std::snprintf(text, sizeof(text), "%.0f", value);
+	return text;
+}
+
+// Whether two numbers of people or jobs are the same, give or take the rounding in the game's sums, which are kept as floats
+static bool IsSameNumber(float a, float b)
+{
+	return std::fabs(a - b) < (std::max)(1.0f, std::fabs(b) / 100000.0f);
+}
+
+// Logs whether the game counted the open city's neighbours in its demand the way the DLL reads them. When the city opens, the game
+// sets each kind to what the connected neighbours have, so they should match. If they don't, the DLL reads the game wrong (eg. a
+// function at the wrong place in the pinned gzcom-dll), and what it logs after reloading a neighbour can't be trusted either.
+static void LogRegionalDemandAtLoad()
+{
+	cISC4AppPtr pApp;
+	cISC4City* pCity = nullptr;
+	if (pApp)
+	{
+		pCity = pApp->GetCity();
+	}
+	if (!pCity || !pCity->GetEstablished())
+	{
+		return;	// neighbours are only reloaded in an established city
+	}
+
+	std::vector<RegionalDemand> demands = ReadRegionalDemand(pCity);
+	int32_t cities = SumConnectedNeighbors(pCity, demands);
+	size_t matching = 0;
+	for (const RegionalDemand& demand : demands)
+	{
+		if (IsSameNumber(demand.value, demand.counted))
+		{
+			matching++;
+			continue;
+		}
+		Log::Line("Regional demand " + RegionalDemandText(demand) + " is " + WholeNumber(demand.value) + " at city load, but the connected neighbours have " + WholeNumber(demand.counted));
+	}
+	Log::Line("Regional demand at city load: " + std::to_string(matching) + " of " + std::to_string(demands.size()) + " kinds match what the " + std::to_string(cities) + " connected neighbours have");
+}
+
 // Saves the open city when it's due (see `PostAutosave`): after enough time with it open, paused or not (players build while it's paused), and only while nothing modal (eg. a
 // dialog of the game's) is open and there's no disaster, since the game can't save then.
 //
@@ -765,6 +947,8 @@ void GuardDialog::CityOpened(const std::string& path)
 	syncFailed = false;	// what failed was for the city that was open before
 	registeredAdvisorSystem = nullptr;	// the new city's advisor system may be at the same address as the last one's, but needs the command added again
 	declinableDeals.clear();	// the last city's
+	regionalDemandCheckPath.clear();	// the last city's
+	regionalDemandToCheck.clear();
 	openedTime = GetTickCount64();
 
 	std::optional<Warning> claim;
@@ -790,6 +974,9 @@ void GuardDialog::CityOpened(const std::string& path)
 	// A deal saved twice before (eg. by an older SC4MP DLL) shows up as two line items in the budget
 	auto dedupe = [&]() { CancelDuplicateDeals(); };
 	GuardedCall("checking the city's neighbour deals", dedupe);
+
+	auto checkDemand = [&]() { LogRegionalDemandAtLoad(); };
+	GuardedCall("checking the city's regional demand", checkDemand);
 }
 
 void GuardDialog::Detach()
@@ -929,6 +1116,16 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 
 	reloadedNeighbors.clear();
 
+	// Whether the game counted last frame's reloaded neighbours again once it handled the connections built or removed with them,
+	// which it does between frames (see CheckRegionalDemand). In a guard, like everything below.
+	if (!regionalDemandToCheck.empty())
+	{
+		auto check = [&]() { CheckRegionalDemand(); };
+		GuardedCall("checking the open city's regional demand", check);
+		regionalDemandCheckPath.clear();
+		regionalDemandToCheck.clear();
+	}
+
 	// Each in a guard, so a fault in the game's code for one of them skips it instead of crashing the game
 	if (!newTakeoverPath.empty())
 	{
@@ -971,6 +1168,22 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 		{
 			syncFailed = true;
 		}
+	}
+
+	// After every reload above, so the open city's demand follows the neighbours as they are now
+	bool reloaded = false;
+	for (const std::pair<const std::pair<int32_t, int32_t>, bool>& neighbor : reloadedNeighbors)
+	{
+		if (neighbor.second)
+		{
+			reloaded = true;
+		}
+	}
+	if (reloaded)
+	{
+		bool connectionsChanged = !newNeighborConnectionTiles.empty() || !newRemovedConnections.empty();
+		auto count = [&]() { CountRegionalDemand(connectionsChanged); };
+		GuardedCall("counting the reloaded neighbours in the city's demand", count);
 	}
 
 	// Tell the launcher the game now has the server's version of this city, but only if everything that came with it was applied
@@ -1784,6 +1997,96 @@ void GuardDialog::ReloadSavedNeighbors(const std::vector<std::pair<int32_t, int3
 			pSimulator->UpdateCommodityStats(pCity);	// what the city could buy or sell from its neighbours, as the game works out every month
 		}
 		Log::Line("Reloaded " + std::to_string(tiles.size()) + " cities saved by other mayors");
+	}
+}
+
+// The game counts the neighbours' population and jobs in the open city's demand when the city opens, and after that only when a
+// connection to a neighbour is built or removed. Reloading a neighbour gives it a new record, but the game keeps the old record, with
+// the old numbers, as the one it counted, so demand stays as it was. So after neighbours are reloaded, this has the game count them
+// again the same way, by handing its demand simulator the message for a new connection (see kSC4MessageNeighborConnectionCreated).
+//  -> Nothing is counted twice: the game takes away what it counted last time before it adds what the neighbours have now.
+//  -> The DLL doesn't add the change itself: the game would add it again with the next connection anyone builds or removes, since
+//     it would still take away the old record's numbers.
+//  -> Only established cities connected to the open one count, the same ones as when the city opens.
+// `connectionsChanged` says whether connections were also built or removed this frame. The game counts again for those itself, but
+// only later, since it posts its messages, so the next frame logs whether that added anything (see CheckRegionalDemand).
+void GuardDialog::CountRegionalDemand(bool connectionsChanged)
+{
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp->GetCity();
+	if (!pCity || !pCity->GetEstablished())
+	{
+		return;
+	}
+	cISC4DemandSimulator* pDemandSimulator = pCity->GetDemandSimulator();
+	cRZAutoRefCount<cIGZMessageTarget2> pTarget;
+	if (!pDemandSimulator || !pDemandSimulator->QueryInterface(GZCLSID::kcIGZMessageTarget2, pTarget.AsPPVoid()))
+	{
+		Log::Line("Unable to find the game's demand simulator, so the city's demand doesn't follow the reloaded neighbours");
+		return;
+	}
+
+	std::vector<RegionalDemand> before = ReadRegionalDemand(pCity);
+
+	cRZMessage2Standard message;
+	message.SetType(kSC4MessageNeighborConnectionCreated);
+	message.AddRef();	// it's a local variable, so its count must never drop to zero, or the game would try to free it
+	pTarget->DoMessage(static_cast<cIGZMessage2Standard*>(&message));	// the game reads it as a cIGZMessage2Standard
+
+	std::vector<RegionalDemand> after = ReadRegionalDemand(pCity);
+	int32_t cities = SumConnectedNeighbors(pCity, after);
+	int32_t changed = 0;
+	for (size_t i = 0; i < after.size() && i < before.size(); i++)
+	{
+		if (before[i].kind != after[i].kind || IsSameNumber(before[i].value, after[i].value))
+		{
+			continue;
+		}
+		changed++;
+		Log::Line("Regional demand " + RegionalDemandText(after[i]) + ": " + WholeNumber(before[i].value) + " -> " + WholeNumber(after[i].value) + ", and the connected neighbours have " + WholeNumber(after[i].counted) + " (" + WholeNumber(after[i].saved) + " in their savegames)");
+	}
+	Log::Line("Counted the reloaded neighbours in the city's demand, as when it opens: " + std::to_string(changed) + " of " + std::to_string(after.size()) + " kinds changed, with " + std::to_string(cities) + " connected neighbours");
+
+	if (connectionsChanged)
+	{
+		cRZBaseString path;
+		pCity->GetCitySaveFilePath(path);
+		regionalDemandCheckPath = Text::ToUtf8(path.ToChar());
+		for (const RegionalDemand& demand : after)
+		{
+			regionalDemandToCheck[demand.kind] = demand.value;
+		}
+	}
+}
+
+// After neighbours were reloaded and connections to them were built or removed in the same frame, the game counts the neighbours
+// again once it handles the messages it posted for those connections, which is after that frame. It should add nothing more, since
+// CountRegionalDemand already had it count them as they are now. This logs what changed since then, so SC4MP.log shows whether the
+// game counted anything twice. (A new month starting just then can also move it a little, with the game's monthly guess of how much
+// the neighbours grew.)
+void GuardDialog::CheckRegionalDemand()
+{
+	if (!IsOpenCity(regionalDemandCheckPath))
+	{
+		return;	// the player left the city
+	}
+
+	cISC4AppPtr pApp;
+	cISC4City* pCity = pApp->GetCity();
+	int32_t changed = 0;
+	for (const RegionalDemand& demand : ReadRegionalDemand(pCity))
+	{
+		std::map<uint32_t, float>::const_iterator counted = regionalDemandToCheck.find(demand.kind);
+		if (counted == regionalDemandToCheck.end() || IsSameNumber(counted->second, demand.value))
+		{
+			continue;
+		}
+		changed++;
+		Log::Line("Regional demand " + RegionalDemandText(demand) + " changed again once the game handled the new connections: " + WholeNumber(counted->second) + " -> " + WholeNumber(demand.value));
+	}
+	if (changed == 0)
+	{
+		Log::Line("The city's demand didn't change again once the game handled the new connections, so nothing was counted twice");
 	}
 }
 
