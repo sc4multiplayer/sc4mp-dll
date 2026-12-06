@@ -7,6 +7,7 @@
 
 #include "cGZMessage.h"
 #include "cGZPersistResourceKey.h"
+#include "cIGZBuffer.h"
 #include "cIGZCOM.h"
 #include "cIGZFrameWork.h"
 #include "cIGZWin.h"
@@ -29,10 +30,13 @@
 #include "cRZBaseString.h"
 #include "cRZCOMDllDirector.h"
 #include "GZServPtrs.h"
+#include "SC4String.h"
 #include "SC4UI.h"
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <cstdio>
 #include <iterator>
 #include <list>
 #include <map>
@@ -92,6 +96,54 @@ static constexpr uint32_t kRefreshBarID = 0x7B3E9AE8;
 static constexpr int32_t kRefreshBarWidth = 288;	// the bar's width in ui/RefreshDialog.ui, when the refresh is done
 static constexpr int32_t kRefreshBarMinimumWidth = 4;	// its image's width: the game draws the image wrong in a bar narrower than it
 static constexpr ULONGLONG kRefreshNoticeMaximum = 300000;	// milliseconds the notice stays up without word from the launcher, in case it never says the refresh is over
+
+// --- Playing now icons ---
+
+static constexpr uint32_t kPlayingInstance = 0x5D2C7E48;	// ui/PlayingIcon.ui: the badge over a city another player has open right now
+static constexpr uint32_t kPlayingID = 0x7B3E9AEA;
+static constexpr uint32_t kPlayingImageID = 0x7B3E9AEB;	// the badge as it's normally drawn
+static constexpr uint32_t kPlayingIdleImageID = 0x7B3E9AEC;	// the same badge, faded, for a city whose mayor is idle
+
+// The window inside the region screen that draws the region and its cities (the game's cSC4WinRegionView). The icons go in it, like
+// the game's own signposts over cities, so they're under the region screen's buttons and panels. Its ID is from the game's code.
+static constexpr uint32_t kRegionViewID = 0x2BA6BB97;
+
+// Where the region view draws a city. The pinned gzcom-dll has no way to ask the game where a city is on the screen, so this reads it
+// from the region screen's own list of the cities it draws (found by decompiling the game: sc4-region-sync's notes on the region
+// screen, https://github.com/mbworth/sc4-region-sync, and cSC4WinRegionScreen and cSC4WinRegionView in
+// https://github.com/codingncaffeine/Open-City-Builder):
+//  -> the region view is a flat picture of the whole region, the "map", scrolled by the region screen's scroll position, which the
+//     game keeps as two numbers (floats) and rounds to whole pixels
+//  -> the region screen keeps one record (0x80 bytes) per city, in a list from the first address to the second. A record has the
+//     city's place in the region (x and z, in tiles, the same numbers the launcher sends) and its size (a city is 1, 2 or 4 tiles wide)
+//  -> it also has where the bottom left of the city's picture is on the map, the picture itself, and the point in the picture the
+//     game puts the city's name label on: the name is drawn just above that point, and the mayor's name just below it
+//  -> so the icon goes over the label wherever the game draws it, for every size of city and however high its land is
+//  -> all of these places are the ones in SimCity 4 1.1.641, the version every copy sold today has. Another version of the game, or a mod
+//     that replaces the region screen, could keep something else there. So they're only read from a region screen whose first 4 bytes,
+//     the address of the game's table of functions for that kind of window, are the address that version has. Otherwise the icons are
+//     left out, rather than put in the wrong places or reading memory that isn't ours to read.
+static constexpr uintptr_t kRegionScreenFunctionTable = 0x00AB9260;
+static constexpr size_t kRegionScreenScrollXOffset = 0x178;
+static constexpr size_t kRegionScreenScrollYOffset = 0x17C;
+static constexpr float kMaxRegionScroll = 1000000.0f;	// far more than any region is wide, so a bigger number means it isn't the scroll position
+static constexpr size_t kRegionScreenCitiesOffset = 0x118;	// the address of the first city's record
+static constexpr size_t kRegionScreenCitiesEndOffset = 0x11C;	// the address just after the last one
+static constexpr size_t kRegionCitySize = 0x80;
+static constexpr size_t kMaxRegionCities = 16384;	// far more cities than any region has, so a longer list means it isn't the list
+static constexpr size_t kRegionCityXOffset = 0x08;
+static constexpr size_t kRegionCityZOffset = 0x0C;
+static constexpr size_t kRegionCityMapXOffset = 0x10;	// a float, the picture's left side on the map
+static constexpr size_t kRegionCityMapYOffset = 0x14;	// a float, the picture's bottom on the map
+static constexpr size_t kRegionCitySizeOffset = 0x18;	// one byte: 0, 1 or 2, for a city 1, 2 or 4 tiles wide
+static constexpr size_t kRegionCityPictureOffset = 0x1C;	// the city's picture (a cIGZBuffer), as the view draws it
+static constexpr size_t kRegionCityLabelXOffset = 0x68;	// where the label goes, in pixels from the picture's top left corner
+static constexpr size_t kRegionCityLabelYOffset = 0x6C;
+static constexpr int32_t kMaxRegionCityPicture = 4096;	// far bigger than any city's picture, in pixels
+
+// How far above the label's point the icon's bottom goes, in pixels: about the height of the city's name, which is drawn just above
+// that point, so the icon sits on top of the name instead of covering it. The name's font is the game's, so its exact height isn't known.
+static constexpr int32_t kPlayingIconLabelGap = 16;
 
 // --- Advisor advice ---
 
@@ -256,6 +308,7 @@ void GuardDialog::Stop()
 	Detach();
 	HideAutosaveNotice();
 	HideRefreshNotice();
+	HidePlayingNow();
 
 	cIGZFrameWork* pFramework = RZGetFrameWork();
 	if (pFramework)
@@ -732,6 +785,350 @@ void GuardDialog::HideRefreshNotice()
 	}
 }
 
+// Whether `pScreen` is the region screen of the game version the places in it were found in (see kRegionScreenFunctionTable)
+static bool IsKnownRegionScreen(cIGZWin* pScreen)
+{
+	if (!pScreen)
+	{
+		return false;
+	}
+	return *reinterpret_cast<const uintptr_t*>(pScreen) == kRegionScreenFunctionTable;
+}
+
+// Reads how far the region view is scrolled, in whole pixels, from the region screen (see kRegionScreenScrollXOffset). Returns false,
+// without reading it, if `pScreen` isn't the region screen of the game version it was found in.
+static bool GetRegionScroll(cIGZWin* pScreen, int32_t& x, int32_t& y)
+{
+	if (!IsKnownRegionScreen(pScreen))
+	{
+		return false;
+	}
+
+	const uint8_t* pBytes = reinterpret_cast<const uint8_t*>(pScreen);
+	float scrollX = *reinterpret_cast<const float*>(pBytes + kRegionScreenScrollXOffset);
+	float scrollY = *reinterpret_cast<const float*>(pBytes + kRegionScreenScrollYOffset);
+	if (!std::isfinite(scrollX) || !std::isfinite(scrollY) || std::fabs(scrollX) > kMaxRegionScroll || std::fabs(scrollY) > kMaxRegionScroll)
+	{
+		return false;
+	}
+
+	x = static_cast<int32_t>(std::floor(scrollX + 0.5f));
+	y = static_cast<int32_t>(std::floor(scrollY + 0.5f));
+	return true;
+}
+
+// Finds the region screen's list of city records (see kRegionScreenCitiesOffset). Returns false if `pScreen` isn't the region screen
+// of the game version it was found in, or the list doesn't look like one, so nothing is read from it.
+static bool GetRegionCities(cIGZWin* pScreen, const uint8_t*& pCities, size_t& count)
+{
+	if (!IsKnownRegionScreen(pScreen))
+	{
+		return false;
+	}
+
+	const uint8_t* pBytes = reinterpret_cast<const uint8_t*>(pScreen);
+	uintptr_t first = *reinterpret_cast<const uintptr_t*>(pBytes + kRegionScreenCitiesOffset);
+	uintptr_t end = *reinterpret_cast<const uintptr_t*>(pBytes + kRegionScreenCitiesEndOffset);
+	// Both are 0 in a region without cities
+	if ((first == 0 && end != 0) || end < first || (end - first) % kRegionCitySize != 0 || (end - first) / kRegionCitySize > kMaxRegionCities)
+	{
+		return false;
+	}
+
+	pCities = reinterpret_cast<const uint8_t*>(first);
+	count = (end - first) / kRegionCitySize;
+	return true;
+}
+
+void GuardDialog::PostPlaying(bool reset, const std::string& region, int32_t x, int32_t z, bool idle)
+{
+	std::lock_guard<std::mutex> lock(inboxMutex);
+
+	postedPlayingChanged = true;
+	if (reset)
+	{
+		postedPlaying.clear();
+		return;
+	}
+
+	PlayingCity city;
+	city.region = region;
+	city.x = x;
+	city.z = z;
+	city.idle = idle;
+	postedPlaying.push_back(city);
+}
+
+void GuardDialog::ShowPlayingNow(cIGZWin* pRegionScreen)
+{
+	HidePlayingNow();
+	if (!started || !pRegionScreen)
+	{
+		return;
+	}
+
+	int32_t scrollX = 0;
+	int32_t scrollY = 0;
+	if (!GetRegionScroll(pRegionScreen, scrollX, scrollY))
+	{
+		char found[16]{};
+		std::snprintf(found, sizeof(found), "%08X", static_cast<uint32_t>(*reinterpret_cast<const uintptr_t*>(pRegionScreen)));
+		Log::Line(std::string("The region screen isn't the one SC4MP knows (") + found + "), eg. another version of the game, so the playing now icons are off");
+		return;
+	}
+
+	cIGZWin* pView = pRegionScreen->GetChildWindowFromIDRecursive(kRegionViewID);
+	if (!pView)
+	{
+		Log::Line("Unable to find the region view, so the playing now icons are off");
+		return;
+	}
+
+	// Kept, so the icons can be taken out of the view even after the game starts tearing it down
+	pPlayingScreen = pRegionScreen;
+	pPlayingScreen->AddRef();
+	pPlayingView = pView;
+	pPlayingView->AddRef();
+
+	// Made on the next frame, from the latest list the launcher sent (it sends it again for the new region too)
+	std::lock_guard<std::mutex> lock(inboxMutex);
+	postedPlayingChanged = true;
+}
+
+void GuardDialog::HidePlayingNow()
+{
+	RemovePlayingIcons();
+	if (pPlayingView)
+	{
+		pPlayingView->Release();
+		pPlayingView = nullptr;
+	}
+	if (pPlayingScreen)
+	{
+		pPlayingScreen->Release();
+		pPlayingScreen = nullptr;
+	}
+}
+
+// Puts an icon over each city in `cities` that's in the region shown, in place of the ones there were
+void GuardDialog::MakePlayingIcons(const std::vector<PlayingCity>& cities)
+{
+	RemovePlayingIcons();
+	if (!pPlayingView)
+	{
+		return;
+	}
+
+	// Where each icon goes on the region map, from the region screen's own record of the city (see kRegionScreenCitiesOffset). In a
+	// guard, since the records are read from the game's memory, the city's picture is asked for its height, and GetDirectoryName's string
+	// is read by its layout (see below), so a fault there skips the icons instead of crashing the game.
+	std::vector<PlayingIcon> found;
+	bool recordsKnown = true;
+	auto findCities = [&]()
+	{
+		cISC4AppPtr pApp;
+		cISC4Region* pRegion = nullptr;
+		if (pApp)
+		{
+			pRegion = pApp->GetRegion();
+		}
+		if (!pRegion)
+		{
+			return;
+		}
+
+		// The launcher names a region by its folder, as the server does (eg. "Hills"). The game's GetDirectoryName gives the same folder
+		// name, while its name for the region has the launcher's "[SC4MP] " in front. GetDirectoryName really returns the game's own
+		// string, which starts like a cIGZString, as the pinned gzcom-dll's SC4String says (and sc4-region-census reads it the same way).
+		// Only the part after the last slash is kept, in case it's ever a longer path.
+		SC4String* pDirectory = pRegion->GetDirectoryName();
+		if (!pDirectory)
+		{
+			return;
+		}
+		std::string region = Text::ToUtf8(pDirectory->AsIGZString()->ToChar());
+		size_t slash = region.find_last_of("\\/");
+		if (slash != std::string::npos)
+		{
+			region = region.substr(slash + 1);
+		}
+
+		const uint8_t* pCities = nullptr;
+		size_t cityCount = 0;
+		if (!GetRegionCities(pPlayingScreen, pCities, cityCount))
+		{
+			recordsKnown = false;
+			return;
+		}
+
+		for (const PlayingCity& city : cities)
+		{
+			if (city.x < 0 || city.z < 0 || city.region != region)
+			{
+				continue;
+			}
+
+			// The launcher's tile may be any of a large city's tiles, so the record is the one whose square of tiles has it
+			const uint8_t* pRecord = nullptr;
+			for (size_t i = 0; i < cityCount; i++)
+			{
+				const uint8_t* pCandidate = pCities + i * kRegionCitySize;
+				int32_t cityX = *reinterpret_cast<const int32_t*>(pCandidate + kRegionCityXOffset);
+				int32_t cityZ = *reinterpret_cast<const int32_t*>(pCandidate + kRegionCityZOffset);
+				uint8_t size = pCandidate[kRegionCitySizeOffset];
+				if (size > 2)
+				{
+					recordsKnown = false;
+					return;
+				}
+				int32_t width = 1 << size;
+				if (city.x >= cityX && city.x < cityX + width && city.z >= cityZ && city.z < cityZ + width)
+				{
+					pRecord = pCandidate;
+					break;
+				}
+			}
+			if (!pRecord)
+			{
+				Log::Line("Unable to find the city at " + std::to_string(city.x) + ", " + std::to_string(city.z) + " in the region, so it has no playing now icon");
+				continue;
+			}
+
+			// The label's point on the map, as the view works it out: the picture's bottom left corner is at the record's place, rounded
+			// down to whole pixels, and the label's point is counted from the picture's top left corner
+			float mapX = *reinterpret_cast<const float*>(pRecord + kRegionCityMapXOffset);
+			float mapY = *reinterpret_cast<const float*>(pRecord + kRegionCityMapYOffset);
+			cIGZBuffer* pPicture = *reinterpret_cast<cIGZBuffer* const*>(pRecord + kRegionCityPictureOffset);
+			int32_t labelX = *reinterpret_cast<const int32_t*>(pRecord + kRegionCityLabelXOffset);
+			int32_t labelY = *reinterpret_cast<const int32_t*>(pRecord + kRegionCityLabelYOffset);
+			if (!std::isfinite(mapX) || !std::isfinite(mapY) || std::fabs(mapX) > kMaxRegionScroll || std::fabs(mapY) > kMaxRegionScroll || !pPicture)
+			{
+				recordsKnown = false;
+				return;
+			}
+			int32_t height = pPicture->Height();
+			if (height < 1 || height > kMaxRegionCityPicture || labelX < 0 || labelX > kMaxRegionCityPicture || labelY < 0 || labelY > height)
+			{
+				recordsKnown = false;
+				return;
+			}
+
+			PlayingIcon icon;
+			icon.mapX = std::floor(mapX) + static_cast<float>(labelX);
+			icon.mapY = std::floor(mapY) - static_cast<float>(height) + static_cast<float>(labelY - kPlayingIconLabelGap);
+			icon.idle = city.idle;
+
+			// Two players in the same city get one icon (the same city always gives the same point), which is only faded if they're both idle
+			bool placed = false;
+			for (PlayingIcon& other : found)
+			{
+				if (other.mapX == icon.mapX && other.mapY == icon.mapY)
+				{
+					other.idle = other.idle && icon.idle;
+					placed = true;
+				}
+			}
+			if (!placed)
+			{
+				found.push_back(icon);
+			}
+		}
+	};
+	if (!CrashGuard::Call("finding the cities other players have open", findCities))
+	{
+		return;
+	}
+	if (!recordsKnown)
+	{
+		Log::Line("The region screen's list of cities isn't the one SC4MP knows, so the playing now icons are off");
+		return;
+	}
+
+	for (PlayingIcon& icon : found)
+	{
+		cGZPersistResourceKey key(0x00000000, kDialogGroup, kPlayingInstance);
+		cIGZWin* pNewWin = nullptr;
+		if (!SC4UI::CreateWindowFromScript(key, pPlayingView, kPlayingID, GZIID_cIGZWin, reinterpret_cast<void**>(&pNewWin)) || !pNewWin)
+		{
+			if (pNewWin)
+			{
+				pNewWin->Release();
+			}
+			Log::Line("Unable to create a playing now icon. Is sc4mp-dll-ui.dat in the Plugins folder?");
+			break;
+		}
+
+		pPlayingView->ChildAdd(pNewWin);
+		icon.pWin = pNewWin;
+		playingIcons.push_back(icon);
+
+		// The faded badge is a second image in the same window, shown instead of the normal one
+		if (icon.idle)
+		{
+			cIGZWin* pImage = pNewWin->GetChildWindowFromID(kPlayingImageID);
+			cIGZWin* pIdleImage = pNewWin->GetChildWindowFromID(kPlayingIdleImageID);
+			if (pImage && pIdleImage)
+			{
+				pImage->HideWindow();
+				pIdleImage->ShowWindow();
+			}
+		}
+	}
+
+	// In place before they're first drawn
+	PlacePlayingIcons();
+	if (!playingIcons.empty())
+	{
+		Log::Line("Showing " + std::to_string(playingIcons.size()) + " playing now icons");
+	}
+}
+
+// Moves the icons to where their cities are now, called every frame, so they follow the region view as it scrolls
+void GuardDialog::PlacePlayingIcons()
+{
+	if (playingIcons.empty())
+	{
+		return;
+	}
+
+	int32_t scrollX = 0;
+	int32_t scrollY = 0;
+	if (!GetRegionScroll(pPlayingScreen, scrollX, scrollY))
+	{
+		return;
+	}
+
+	// The pinned gzcom-dll's GZWinMoveTo moves a window by an offset (see GZWinInterfaces.h)
+	for (const PlayingIcon& icon : playingIcons)
+	{
+		int32_t left = static_cast<int32_t>(std::floor(icon.mapX + 0.5f)) - scrollX - icon.pWin->GetW() / 2;
+		int32_t top = static_cast<int32_t>(std::floor(icon.mapY + 0.5f)) - scrollY - icon.pWin->GetH();
+		int32_t dx = left - icon.pWin->GetL();
+		int32_t dy = top - icon.pWin->GetT();
+		if (dx != 0 || dy != 0)
+		{
+			icon.pWin->GZWinMoveTo(dx, dy);
+		}
+	}
+}
+
+void GuardDialog::RemovePlayingIcons()
+{
+	for (const PlayingIcon& icon : playingIcons)
+	{
+		if (pPlayingView)
+		{
+			pPlayingView->ChildDelete(icon.pWin);
+		}
+		icon.pWin->Release();
+	}
+	if (!playingIcons.empty() && pPlayingView)
+	{
+		pPlayingView->InvalidateSelf();
+	}
+	playingIcons.clear();
+}
+
 void GuardDialog::HideAutosaveNotice()
 {
 	if (pAutosaveWin)
@@ -905,6 +1302,7 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	int32_t newAutosaveMinutes = 0;
 	bool newAutosaveNow = false;
 	std::optional<std::pair<std::string, int32_t>> newRefresh;
+	std::optional<std::vector<PlayingCity>> newPlaying;
 	{
 		std::lock_guard<std::mutex> lock(inboxMutex);
 		warning.swap(pendingWarning);
@@ -925,6 +1323,11 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 		newAutosaveMinutes = postedAutosaveMinutes;
 		newAutosaveNow = postedAutosaveNow;
 		newRefresh.swap(postedRefresh);
+		if (postedPlayingChanged)
+		{
+			newPlaying = postedPlaying;	// copied, since it's kept for the next time the region view opens: the launcher only sends it when it changes
+			postedPlayingChanged = false;
+		}
 	}
 
 	reloadedNeighbors.clear();
@@ -1031,6 +1434,13 @@ bool GuardDialog::OnTick(uint32_t unknown1)
 	{
 		HideRefreshNotice();
 	}
+
+	// The playing now icons are made again when the launcher's list changes, and follow the region view every frame as it scrolls
+	if (newPlaying && pPlayingView)
+	{
+		MakePlayingIcons(*newPlaying);
+	}
+	PlacePlayingIcons();
 
 	// The game's own prompt just after the city opens comes first, since it's modal and in front: the warning waits for
 	// it, hidden, and comes after it
