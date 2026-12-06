@@ -2076,7 +2076,15 @@ void GuardDialog::CheckRegionalDemand()
 	}
 
 	cISC4AppPtr pApp;
-	cISC4City* pCity = pApp->GetCity();
+	cISC4City* pCity = nullptr;
+	if (pApp)
+	{
+		pCity = pApp->GetCity();
+	}
+	if (!pCity)
+	{
+		return;
+	}
 	int32_t changed = 0;
 	for (const RegionalDemand& demand : ReadRegionalDemand(pCity))
 	{
