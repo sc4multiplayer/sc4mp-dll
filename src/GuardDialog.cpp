@@ -1,6 +1,5 @@
 #include "GuardDialog.h"
 #include "ChatPanel.h"
-#include "GZWinInterfaces.h"
 #include "CrashGuard.h"
 #include "Log.h"
 #include "Text.h"
@@ -10,7 +9,10 @@
 #include "cIGZCOM.h"
 #include "cIGZFrameWork.h"
 #include "cIGZWin.h"
+#include "cIGZWinBtn.h"
+#include "cIGZWinGen.h"
 #include "cIGZWinMgr.h"
+#include "cIGZWinText.h"
 #include "cISC4AdviceSubject.h"
 #include "cISC4AdvisorSystem.h"
 #include "cISC4App.h"
@@ -19,7 +21,9 @@
 #include "SCLuaUtil.h"
 #include "cISC4Simulator.h"
 #include "cIGZDate.h"
-#include "NeighborDeals.h"
+#include "cISC4NeighborDeal.h"
+#include "cISC4NeighborsSimulator.h"
+#include "SC4List.h"
 #include "cISC4Region.h"
 #include "cISC4RegionalCity.h"
 #include "cIGZMessageServer2.h"
@@ -214,6 +218,7 @@ static int32_t DeclineNeighborDealsCommand(lua_State* pState)
 GuardDialog::GuardDialog()
 	: cRZBaseSystemService(kGuardDialogServiceID, 0)
 {
+	AddRef();	// it's part of the director rather than made with new, so its count must never drop to zero, or it would delete itself
 	spGuardDialog = this;
 }
 
@@ -442,14 +447,6 @@ static bool IsDisasterOngoing(cISC4City* pCity)
 	return pDisasterLayer && pDisasterLayer->IsADisasterOngoing();
 }
 
-// The neighbours simulator of `pCity` (which must not be null). The pinned gzcom-dll says GetNeighborsSimulator returns a plain
-// number (intptr_t), because it has no type for the simulator. The game really returns a pointer to it, so we turn the number
-// back into a pointer of the type NeighborDeals.h declares. The result may be null, so each caller checks it.
-static cISC4NeighborsSimulator* GetNeighborsSimulator(cISC4City* pCity)
-{
-	return reinterpret_cast<cISC4NeighborsSimulator*>(pCity->GetNeighborsSimulator());
-}
-
 // Saves the open city when it's due (see `PostAutosave`): after enough time with it open, paused or not (players build while it's paused), and only while nothing modal (eg. a
 // dialog of the game's) is open and there's no disaster, since the game can't save then.
 //
@@ -593,10 +590,9 @@ void GuardDialog::ShowAutosaveNotice()
 	pAutosaveWin = pNewWin;
 	pAutosaveParent->ChildAdd(pAutosaveWin);
 
-	// Centered at the top of the view. The pinned gzcom-dll's GZWinMoveTo moves by an offset (see GZWinInterfaces.h).
-	int32_t dx = (pAutosaveParent->GetW() - pAutosaveWin->GetW()) / 2 - pAutosaveWin->GetL();
-	int32_t dy = 48 - pAutosaveWin->GetT();
-	pAutosaveWin->GZWinMoveTo(dx, dy);
+	// Centered at the top of the view
+	int32_t left = (pAutosaveParent->GetW() - pAutosaveWin->GetW()) / 2;
+	pAutosaveWin->GZWinMoveTo(left, 48);
 	pAutosaveWin->PullToFront();
 	pAutosaveWin->ShowWindow();
 
@@ -645,20 +641,19 @@ void GuardDialog::ShowRefreshNotice(const std::string& text, int32_t percent)
 		pRefreshWin->SetW(pRefreshParent->GetW());
 		pRefreshWin->SetH(pRefreshParent->GetH());
 		cRZAutoRefCount<cIGZWinGen> pWinGen;
-		if (pRefreshWin->QueryInterface(kGZIID_cIGZWinGen, pWinGen.AsPPVoid()))
+		if (pRefreshWin->QueryInterface(GZIID_cIGZWinGen, pWinGen.AsPPVoid()))
 		{
 			pWinGen->SetWinProc(this);
 		}
 
 		// The plate goes in the middle, like the launcher's refresh window. It's moved before the notice is added to the view, so
 		// its parts are laid out there from the start: moved after, the bar was drawn for a moment where it was before the move.
-		// The pinned gzcom-dll's GZWinMoveTo moves by an offset (see GZWinInterfaces.h).
 		cRZAutoRefCount<cIGZWin> pPlate;
 		if (pRefreshWin->GetChildAs(kRefreshPlateID, GZIID_cIGZWin, pPlate.AsPPVoid()))
 		{
-			int32_t dx = (pRefreshWin->GetW() - pPlate->GetW()) / 2 - pPlate->GetL();
-			int32_t dy = (pRefreshWin->GetH() - pPlate->GetH()) / 2 - pPlate->GetT();
-			pPlate->GZWinMoveTo(dx, dy);
+			int32_t left = (pRefreshWin->GetW() - pPlate->GetW()) / 2;
+			int32_t top = (pRefreshWin->GetH() - pPlate->GetH()) / 2;
+			pPlate->GZWinMoveTo(left, top);
 		}
 
 		pRefreshParent->ChildAdd(pRefreshWin);
@@ -672,7 +667,7 @@ void GuardDialog::ShowRefreshNotice(const std::string& text, int32_t percent)
 	}
 
 	cRZAutoRefCount<cIGZWinText> pText;
-	if (pPlate->GetChildAs(kRefreshTextID, kGZIID_cIGZWinText, pText.AsPPVoid()))
+	if (pPlate->GetChildAs(kRefreshTextID, GZIID_cIGZWinText, pText.AsPPVoid()))
 	{
 		pText->SetCaption(cRZBaseString(text));
 	}
@@ -712,7 +707,7 @@ void GuardDialog::HideRefreshNotice()
 	if (pRefreshWin)
 	{
 		cRZAutoRefCount<cIGZWinGen> pWinGen;
-		if (pRefreshWin->QueryInterface(kGZIID_cIGZWinGen, pWinGen.AsPPVoid()))
+		if (pRefreshWin->QueryInterface(GZIID_cIGZWinGen, pWinGen.AsPPVoid()))
 		{
 			pWinGen->SetWinProc(nullptr);
 		}
@@ -809,7 +804,7 @@ void GuardDialog::Detach()
 	if (pWin)
 	{
 		cRZAutoRefCount<cIGZWinGen> pWinGen;
-		if (pWin->QueryInterface(kGZIID_cIGZWinGen, pWinGen.AsPPVoid()))
+		if (pWin->QueryInterface(GZIID_cIGZWinGen, pWinGen.AsPPVoid()))
 		{
 			pWinGen->SetWinProc(nullptr);
 		}
@@ -1160,7 +1155,7 @@ void GuardDialog::Show(const Warning& warning)
 
 	// Button clicks and the mouse on the warning go to its window proc, which is this
 	cRZAutoRefCount<cIGZWinGen> pWinGen;
-	if (pWin->QueryInterface(kGZIID_cIGZWinGen, pWinGen.AsPPVoid()))
+	if (pWin->QueryInterface(GZIID_cIGZWinGen, pWinGen.AsPPVoid()))
 	{
 		pWinGen->SetWinProc(this);
 	}
@@ -1175,10 +1170,10 @@ void GuardDialog::Show(const Warning& warning)
 		ShowOwner(warning.city + " belongs to " + warning.owner + ".");
 	}
 
-	// Centered in the view. The pinned gzcom-dll's GZWinMoveTo moves by an offset (see GZWinInterfaces.h).
-	int32_t dx = (pParent->GetW() - pWin->GetW()) / 2 - pWin->GetL();
-	int32_t dy = (pParent->GetH() - pWin->GetH()) / 2 - pWin->GetT();
-	pWin->GZWinMoveTo(dx, dy);
+	// Centered in the view
+	int32_t left = (pParent->GetW() - pWin->GetW()) / 2;
+	int32_t top = (pParent->GetH() - pWin->GetH()) / 2;
+	pWin->GZWinMoveTo(left, top);
 
 	// It waits, hidden, while one of the game's dialogs is up (see OnTick), or while the game's UI is hidden
 	uiHidden = ChatPanel::IsGameUIHidden();
@@ -1221,12 +1216,12 @@ bool GuardDialog::DoWinProcMessage(cIGZWin* pSender, cGZMessage& msg)
 	{
 		switch (msg.dwMessageType)
 		{
-		case kGZWinMessageMouseDownL:
-		case kGZWinMessageMouseUpL:
-		case kGZWinMessageMouseDownR:
-		case kGZWinMessageMouseUpR:
-		case kGZWinMessageMouseWheel:
-		case kGZWinMessageMouseMove:
+		case cIGZWin::tWinProcMessageTypes::MouseDownL:
+		case cIGZWin::tWinProcMessageTypes::MouseUpL:
+		case cIGZWin::tWinProcMessageTypes::MouseDownR:
+		case cIGZWin::tWinProcMessageTypes::MouseUpR:
+		case cIGZWin::tWinProcMessageTypes::MouseWheel:
+		case cIGZWin::tWinProcMessageTypes::MouseMove:
 			return true;
 		}
 		return false;
@@ -1237,23 +1232,23 @@ bool GuardDialog::DoWinProcMessage(cIGZWin* pSender, cGZMessage& msg)
 
 	switch (msg.dwMessageType)
 	{
-	case kGZWinMessageCommand:
-		if (msg.dwData1 != kGZWinCommandButtonClicked)
+	case cIGZWin::tWinProcMessageTypes::Command:
+		if (msg.dwData1 != cIGZWinBtn::tBtnWinProcCommands::Activated)
 		{
 			return false;
 		}
 		return Click(msg.dwData2);	// the button's ID
-	case kGZWinMessageMouseDownL:
+	case cIGZWin::tWinProcMessageTypes::MouseDownL:
 		StartDragging(x, y);
 		return true;
-	case kGZWinMessageMouseUpL:
+	case cIGZWin::tWinProcMessageTypes::MouseUpL:
 		StopDragging();
 		return true;
-	case kGZWinMessageMouseDownR:
-	case kGZWinMessageMouseUpR:
-	case kGZWinMessageMouseWheel:
+	case cIGZWin::tWinProcMessageTypes::MouseDownR:
+	case cIGZWin::tWinProcMessageTypes::MouseUpR:
+	case cIGZWin::tWinProcMessageTypes::MouseWheel:
 		return true;
-	case kGZWinMessageMouseMove:
+	case cIGZWin::tWinProcMessageTypes::MouseMove:
 		if (!dragging)
 		{
 			return false;	// left to the game, which shows the buttons' hover art
@@ -1375,8 +1370,7 @@ void GuardDialog::Drag(int32_t x, int32_t y)
 		newTop = 0;
 	}
 
-	// The pinned gzcom-dll's GZWinMoveTo moves a window by an offset (see GZWinInterfaces.h)
-	pWin->GZWinMoveTo(newLeft - pWin->GetL(), newTop - pWin->GetT());
+	pWin->GZWinMoveTo(newLeft, newTop);
 	pView->InvalidateSelf();
 }
 
@@ -1467,8 +1461,7 @@ void GuardDialog::ShowOwner(const std::string& text, int32_t spare)
 		return;
 	}
 
-	// The pinned gzcom-dll's GZWinMoveTo moves a window by an offset (see GZWinInterfaces.h). The frame is an edge
-	// image, so its inset grows with the dialog.
+	// The frame is an edge image, so its inset grows with the dialog
 	int32_t grow = static_cast<int32_t>(lines.size() - 1) * kLineHeight - spare;
 	if (grow <= 0)
 	{
@@ -1479,7 +1472,7 @@ void GuardDialog::ShowOwner(const std::string& text, int32_t spare)
 		cIGZWin* pBelow = pWin->GetChildWindowFromID(id);
 		if (pBelow)
 		{
-			pBelow->GZWinMoveTo(0, grow);
+			pBelow->GZWinMoveTo(pBelow->GetL(), pBelow->GetT() + grow);
 		}
 	}
 
@@ -1487,7 +1480,7 @@ void GuardDialog::ShowOwner(const std::string& text, int32_t spare)
 	cIGZWin* pSign = pWin->GetChildWindowFromID(kSignID);
 	if (pSign)
 	{
-		pSign->GZWinMoveTo(0, grow / 2);
+		pSign->GZWinMoveTo(pSign->GetL(), pSign->GetT() + grow / 2);
 	}
 
 	pWin->SetH(pWin->GetH() + grow);
@@ -1501,7 +1494,7 @@ void GuardDialog::SetText(uint32_t id, const std::string& text)
 	}
 
 	cRZAutoRefCount<cIGZWinText> pText;
-	if (pWin->GetChildAs(id, kGZIID_cIGZWinText, pText.AsPPVoid()))
+	if (pWin->GetChildAs(id, GZIID_cIGZWinText, pText.AsPPVoid()))
 	{
 		pText->SetCaption(cRZBaseString(text));
 	}
@@ -1572,7 +1565,7 @@ void GuardDialog::TakeOver(const std::string& path, const std::string& mayor)
 	cISC4AppPtr pApp;
 	cISC4City* pCity = pApp->GetCity();
 
-	// The pinned SDK gets this function's return type wrong, so we ignore what it returns. The game keeps text as UTF-8.
+	// The game keeps text as UTF-8
 	pCity->SetMayorName(cRZBaseString(mayor.c_str()));
 	renamedPath = path;
 
@@ -1778,7 +1771,7 @@ void GuardDialog::ReloadSavedNeighbors(const std::vector<std::pair<int32_t, int3
 		{
 			ReloadNeighbor(tile.first, tile.second);
 		}
-		cISC4NeighborsSimulator* pSimulator = GetNeighborsSimulator(pCity);
+		cISC4NeighborsSimulator* pSimulator = pCity->GetNeighborsSimulator();
 		if (pSimulator)
 		{
 			pSimulator->UpdateCommodityStats(pCity);	// what the city could buy or sell from its neighbours, as the game works out every month
@@ -1795,15 +1788,17 @@ void GuardDialog::RemoveNeighborConnections(const std::vector<Bridge::Connection
 	cISC4NeighborsSimulator* pSimulator = nullptr;
 	if (pCity && pCity->GetEstablished())
 	{
-		pSimulator = GetNeighborsSimulator(pCity);
+		pSimulator = pCity->GetNeighborsSimulator();
 	}
 	if (pSimulator)
 	{
 		for (const Bridge::Connection& connection : connections)
 		{
-			if (pSimulator->HasConnection(connection.type, connection.x, connection.z))
+			// The launcher sends the game's own number for the connection's type
+			cISC4NeighborsSimulator::ConnectionType type = static_cast<cISC4NeighborsSimulator::ConnectionType>(connection.type);
+			if (pSimulator->HasConnection(type, connection.x, connection.z))
 			{
-				pSimulator->DeleteConnection(connection.type, connection.x, connection.z);
+				pSimulator->DeleteConnection(type, connection.x, connection.z);
 				Log::Line("Removed the connection " + std::to_string(connection.type) + " at " + std::to_string(connection.x) + ", " + std::to_string(connection.z));
 			}
 			else
@@ -1850,7 +1845,7 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 
 	if (!deals.loaded)
 	{
-		cISC4NeighborsSimulator* pSimulator = GetNeighborsSimulator(pCity);
+		cISC4NeighborsSimulator* pSimulator = pCity->GetNeighborsSimulator();
 		if (!pSimulator || !ReloadNeighbor(pending.x, pending.z))
 		{
 			syncFailed = true;
@@ -1862,20 +1857,20 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 		std::vector<int32_t> existing;
 		int32_t cancelled = 0;
 		{
-			SC4List<cISC4NeighborDeal*> cityDeals;
+			SC4List<cRZAutoRefCount<cISC4NeighborDeal>> cityDeals;
 			pSimulator->FindDealsAll(cityDeals);
-			cityDeals.ForEach([&](cISC4NeighborDeal*& pDeal)
+			for (cRZAutoRefCount<cISC4NeighborDeal>& pDeal : cityDeals)
 			{
 				if (!pDeal || pDeal->CheckFlagsOr(kDealEndedFlags))
 				{
-					return;
+					continue;
 				}
 				int32_t otherX = 0;
 				int32_t otherZ = 0;
 				pDeal->GetRegionCellOnOtherSideOfConnection(otherX, otherZ);
 				if (!IsInCity(otherX, otherZ, pending.x, pending.z, deals.neighborSize))
 				{
-					return;
+					continue;
 				}
 				if (std::find(deals.removed.begin(), deals.removed.end(), pDeal->GetType()) != deals.removed.end())
 				{
@@ -1886,38 +1881,38 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 				{
 					existing.push_back(pDeal->GetType());
 				}
-			});
+			}
 		}
 
-		// The neighbour's deals with the open city, from the open city's side, that it doesn't have yet. The neighbour comes from the
-		// simulator's list of adjacent cities, since the pinned gzcom-dll's Region::GetCity doesn't return a regional city.
+		// The neighbour's deals with the open city, from the open city's side, that it doesn't have yet
 		int32_t added = 0;
-		SC4List<cISC4RegionalCity*> cities;
+		SC4List<cRZAutoRefCount<cISC4RegionalCity>> cities;
 		pSimulator->GetAdjacentCities(cities, false);
-		cities.ForEach([&](cISC4RegionalCity*& pNeighbor)
+		for (cRZAutoRefCount<cISC4RegionalCity>& pNeighbor : cities)
 		{
 			int32_t neighborX = 0;
 			int32_t neighborZ = 0;
-			if (!pNeighbor || !pNeighbor->GetPosition(neighborX, neighborZ))
+			if (!pNeighbor)
 			{
-				return;
+				continue;
 			}
+			pNeighbor->GetPosition(neighborX, neighborZ);
 			if (neighborX != pending.x || neighborZ != pending.z)
 			{
-				return;
+				continue;
 			}
 			pNeighbor->UpdateLocalDeals();	// as the game does before reading them when the city loads
 
-			// The pinned gzcom-dll says GetLocalDeals takes a std::list, but the game really fills in its own kind of list, which
-			// SC4List matches. Either way the game only gets the list's address, so we can hand it our SC4List.
 			SC4List<cISC4NeighborDeal*> neighborDeals;
-			pNeighbor->GetLocalDeals(reinterpret_cast<std::list<cISC4NeighborDeal*>&>(neighborDeals));
-			neighborDeals.ForEach([&](cISC4NeighborDeal*& pNeighborDeal)
+			pNeighbor->GetLocalDeals(neighborDeals);
+			for (cISC4NeighborDeal*& pNeighborDeal : neighborDeals)
 			{
+				// The copy is from the open city's side: if this deal is from the other city's, the cells swap and buying and
+				// selling swap
 				cISC4NeighborDeal* pDeal = nullptr;
 				if (!pNeighborDeal || !pNeighborDeal->Clone(&pDeal, false) || !pDeal)
 				{
-					return;
+					continue;
 				}
 
 				int32_t cityX = 0;
@@ -1932,9 +1927,9 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 
 				// The game's own lookup too, by type and city, whichever end of the connection its deal has, so a deal the open city
 				// already has (eg. one its mayor made) is never added again
-				SC4List<cISC4NeighborDeal*> sameDeals;
+				SC4List<cRZAutoRefCount<cISC4NeighborDeal>> sameDeals;
 				pSimulator->FindDeals(type, pNeighbor, sameDeals);
-				sameDeals.ForEach([&](cISC4NeighborDeal*& pSameDeal)
+				for (cRZAutoRefCount<cISC4NeighborDeal>& pSameDeal : sameDeals)
 				{
 					if (pSameDeal && !pSameDeal->CheckFlagsOr(kDealEndedFlags))
 					{
@@ -1944,7 +1939,7 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 						}
 						known = true;
 					}
-				});
+				}
 
 				if (IsInCity(cityX, cityZ, deals.cityX, deals.cityZ, deals.citySize) && IsInCity(otherX, otherZ, pending.x, pending.z, deals.neighborSize) && wanted && !known)
 				{
@@ -1955,8 +1950,8 @@ void GuardDialog::ApplyNeighborDeals(const PendingDeals& pending)
 					added++;
 				}
 				pDeal->Release();
-			});
-		});
+			}
+		}
 
 		pSimulator->MarkDealsDirty();
 		Log::Line("Added " + std::to_string(added) + " and cancelled " + std::to_string(cancelled) + " deals with the neighbour at " + std::to_string(pending.x) + ", " + std::to_string(pending.z));
@@ -2010,7 +2005,7 @@ void GuardDialog::CancelDuplicateDeals()
 	{
 		return;
 	}
-	cISC4NeighborsSimulator* pSimulator = GetNeighborsSimulator(pCity);
+	cISC4NeighborsSimulator* pSimulator = pCity->GetNeighborsSimulator();
 	if (!pSimulator)
 	{
 		return;
@@ -2019,42 +2014,42 @@ void GuardDialog::CancelDuplicateDeals()
 	// The types of the deals the city has
 	std::vector<int32_t> types;
 	{
-		SC4List<cISC4NeighborDeal*> cityDeals;
+		SC4List<cRZAutoRefCount<cISC4NeighborDeal>> cityDeals;
 		pSimulator->FindDealsAll(cityDeals);
-		cityDeals.ForEach([&](cISC4NeighborDeal*& pDeal)
+		for (cRZAutoRefCount<cISC4NeighborDeal>& pDeal : cityDeals)
 		{
 			if (pDeal && std::find(types.begin(), types.end(), pDeal->GetType()) == types.end())
 			{
 				types.push_back(pDeal->GetType());
 			}
-		});
+		}
 	}
 
 	// Each neighbour's deals of each type, by the game's own lookup, whichever end of the connection the deal has
 	int32_t cancelled = 0;
-	SC4List<cISC4RegionalCity*> cities;
+	SC4List<cRZAutoRefCount<cISC4RegionalCity>> cities;
 	pSimulator->GetAdjacentCities(cities, false);
-	cities.ForEach([&](cISC4RegionalCity*& pNeighbor)
+	for (cRZAutoRefCount<cISC4RegionalCity>& pNeighbor : cities)
 	{
 		if (!pNeighbor)
 		{
-			return;
+			continue;
 		}
 		for (int32_t type : types)
 		{
 			bool kept = false;
-			SC4List<cISC4NeighborDeal*> sameDeals;
+			SC4List<cRZAutoRefCount<cISC4NeighborDeal>> sameDeals;
 			pSimulator->FindDeals(type, pNeighbor, sameDeals);
-			sameDeals.ForEach([&](cISC4NeighborDeal*& pDeal)
+			for (cRZAutoRefCount<cISC4NeighborDeal>& pDeal : sameDeals)
 			{
 				if (!pDeal || pDeal->CheckFlagsOr(kDealEndedFlags))
 				{
-					return;
+					continue;
 				}
 				if (!kept)
 				{
 					kept = true;
-					return;
+					continue;
 				}
 				int32_t neighborX = 0;
 				int32_t neighborZ = 0;
@@ -2062,9 +2057,9 @@ void GuardDialog::CancelDuplicateDeals()
 				Log::Line("Cancelled the open city's second deal " + std::to_string(type) + " with the neighbour at " + std::to_string(neighborX) + ", " + std::to_string(neighborZ));
 				pDeal->Cancel();
 				cancelled++;
-			});
+			}
 		}
-	});
+	}
 
 	if (cancelled > 0)
 	{
@@ -2100,7 +2095,7 @@ void GuardDialog::DeclineNeighborDeals()
 	{
 		return;
 	}
-	cISC4NeighborsSimulator* pSimulator = GetNeighborsSimulator(pCity);
+	cISC4NeighborsSimulator* pSimulator = pCity->GetNeighborsSimulator();
 	if (!pSimulator)
 	{
 		return;
@@ -2108,27 +2103,27 @@ void GuardDialog::DeclineNeighborDeals()
 
 	int32_t cancelled = 0;
 	{
-		SC4List<cISC4NeighborDeal*> cityDeals;
+		SC4List<cRZAutoRefCount<cISC4NeighborDeal>> cityDeals;
 		pSimulator->FindDealsAll(cityDeals);
-		cityDeals.ForEach([&](cISC4NeighborDeal*& pDeal)
+		for (cRZAutoRefCount<cISC4NeighborDeal>& pDeal : cityDeals)
 		{
 			if (!pDeal)
 			{
-				return;
+				continue;
 			}
 			int32_t otherX = 0;
 			int32_t otherZ = 0;
 			pDeal->GetRegionCellOnOtherSideOfConnection(otherX, otherZ);
 			if (pDeal->CheckFlagsOr(kDealEndedFlags))
 			{
-				return;	// already over
+				continue;	// already over
 			}
 			if (IsInCity(otherX, otherZ, declinableDealsX, declinableDealsZ, declinableDealsSize) && std::find(declinableDeals.begin(), declinableDeals.end(), pDeal->GetType()) != declinableDeals.end())
 			{
 				pDeal->Cancel();
 				cancelled++;
 			}
-		});
+		}
 	}
 	pSimulator->MarkDealsDirty();
 	declinableDeals.clear();
@@ -2193,7 +2188,7 @@ bool GuardDialog::ReloadNeighbor(int32_t x, int32_t z)
 	cISC4NeighborsSimulator* pSimulator = nullptr;
 	if (pCity)
 	{
-		pSimulator = GetNeighborsSimulator(pCity);
+		pSimulator = pCity->GetNeighborsSimulator();
 	}
 	if (!pSimulator)
 	{
@@ -2201,17 +2196,22 @@ bool GuardDialog::ReloadNeighbor(int32_t x, int32_t z)
 	}
 	bool adjacent = false;
 	{
-		SC4List<cISC4RegionalCity*> cities;
+		SC4List<cRZAutoRefCount<cISC4RegionalCity>> cities;
 		pSimulator->GetAdjacentCities(cities, true);
-		cities.ForEach([&](cISC4RegionalCity*& pAdjacent)
+		for (cRZAutoRefCount<cISC4RegionalCity>& pAdjacent : cities)
 		{
 			int32_t adjacentX = 0;
 			int32_t adjacentZ = 0;
-			if (pAdjacent && pAdjacent->GetPosition(adjacentX, adjacentZ) && adjacentX == x && adjacentZ == z)
+			if (!pAdjacent)
+			{
+				continue;
+			}
+			pAdjacent->GetPosition(adjacentX, adjacentZ);
+			if (adjacentX == x && adjacentZ == z)
 			{
 				adjacent = true;
 			}
-		});
+		}
 	}
 	if (!adjacent)
 	{
@@ -2219,10 +2219,7 @@ bool GuardDialog::ReloadNeighbor(int32_t x, int32_t z)
 		return false;
 	}
 
-	// The pinned gzcom-dll says GetCity returns a cISC4RegionalCity*, but the game really returns the region's own reference to the
-	// city, and its ReloadCity takes that same kind of reference. We never use the pointer ourselves: we only hand the pointer the
-	// region gave us straight back to the region, so its real type doesn't matter here. This was checked in game.
-	cISC4RegionalCity* pNeighbor = pRegion->GetCity(static_cast<uint32_t>(x), static_cast<uint32_t>(z));
+	cRZAutoRefCount<cISC4RegionalCity>* pNeighbor = pRegion->GetCity(static_cast<uint32_t>(x), static_cast<uint32_t>(z));
 	if (!pNeighbor)
 	{
 		Log::Line("Unable to find the neighbour at " + std::to_string(x) + ", " + std::to_string(z));

@@ -1,5 +1,4 @@
 #include "ChatPanel.h"
-#include "GZWinInterfaces.h"
 #include "Log.h"
 #include "resource.h"
 #include "Text.h"
@@ -11,8 +10,13 @@
 #include "cIGZFrameWork.h"
 #include "cIGZWin.h"
 #include "cIGZWinBtn.h"
+#include "cIGZWinGen.h"
 #include "cIGZWinMgr.h"
+#include "cIGZWinScrollbar.h"
+#include "cIGZWinText.h"
+#include "cIGZWinTextEdit.h"
 #include "cISC4App.h"
+#include "cISC4AutomataManager.h"
 #include "cISC4City.h"
 #include "cRZAutoRefCount.h"
 #include "cRZBaseString.h"
@@ -284,6 +288,7 @@ static std::string Trim(const std::string& text)
 ChatPanel::ChatPanel()
 	: cRZBaseSystemService(kChatPanelServiceID, 0)
 {
+	AddRef();	// it's part of the director rather than made with new, so its count must never drop to zero, or it would delete itself
 }
 
 void ChatPanel::Start(SendFunction chat, SendFunction command)
@@ -369,7 +374,7 @@ void ChatPanel::Attach(cIGZWin* pNewParent, bool region)
 
 	// Button clicks and the mouse on the panel go to its window proc, which is this
 	cRZAutoRefCount<cIGZWinGen> pWinGen;
-	if (pWin->QueryInterface(kGZIID_cIGZWinGen, pWinGen.AsPPVoid()))
+	if (pWin->QueryInterface(GZIID_cIGZWinGen, pWinGen.AsPPVoid()))
 	{
 		pWinGen->SetWinProc(this);
 	}
@@ -418,7 +423,7 @@ void ChatPanel::Detach()
 	if (pWin)
 	{
 		cRZAutoRefCount<cIGZWinGen> pWinGen;
-		if (pWin->QueryInterface(kGZIID_cIGZWinGen, pWinGen.AsPPVoid()))
+		if (pWin->QueryInterface(GZIID_cIGZWinGen, pWinGen.AsPPVoid()))
 		{
 			pWinGen->SetWinProc(nullptr);
 		}
@@ -499,7 +504,7 @@ bool ChatPanel::QueryInterface(uint32_t riid, void** ppvObj)
 		return true;
 	}
 
-	if (riid == kGZIID_cIGZWinMessageFilter)
+	if (riid == GZIID_cIGZWinMessageFilter)
 	{
 		*ppvObj = static_cast<cIGZWinMessageFilter*>(this);
 		AddRef();
@@ -617,22 +622,22 @@ bool ChatPanel::DoWinProcMessage(cIGZWin* pSender, cGZMessage& msg)
 
 	switch (msg.dwMessageType)
 	{
-	case kGZWinMessageCommand:
-		if (msg.dwData1 != kGZWinCommandButtonClicked)
+	case cIGZWin::tWinProcMessageTypes::Command:
+		if (msg.dwData1 != cIGZWinBtn::tBtnWinProcCommands::Activated)
 		{
 			return false;
 		}
 		return Click(msg.dwData2);	// the button's ID
-	case kGZWinMessageMouseDownL:
+	case cIGZWin::tWinProcMessageTypes::MouseDownL:
 		Press(x, y);
 		return true;
-	case kGZWinMessageMouseUpL:
+	case cIGZWin::tWinProcMessageTypes::MouseUpL:
 		StopDragging();
 		return true;
-	case kGZWinMessageMouseDownR:
-	case kGZWinMessageMouseUpR:
+	case cIGZWin::tWinProcMessageTypes::MouseDownR:
+	case cIGZWin::tWinProcMessageTypes::MouseUpR:
 		return true;
-	case kGZWinMessageMouseMove:
+	case cIGZWin::tWinProcMessageTypes::MouseMove:
 		if (resizing)
 		{
 			Resize(x, y);
@@ -644,19 +649,19 @@ bool ChatPanel::DoWinProcMessage(cIGZWin* pSender, cGZMessage& msg)
 		}
 		Drag(x, y);
 		return true;
-	case kGZWinMessageMouseWheel:
+	case cIGZWin::tWinProcMessageTypes::MouseWheel:
 		Wheel(msg);
 		return true;
-	case kGZWinMessageCharacter:
-	case kGZWinMessageKeyDown:
-	case kGZWinMessageKeyUp:
+	case cIGZWin::tWinProcMessageTypes::Character:
+	case cIGZWin::tWinProcMessageTypes::KeyDown:
+	case cIGZWin::tWinProcMessageTypes::KeyUp:
 		if (&msg == filteredKey)
 		{
 			filteredKey = nullptr;
 			return true;	// the key filter has typed it already
 		}
 		return HandleKey(msg);
-	case kGZWinMessageKillFocus:
+	case cIGZWin::tWinProcMessageTypes::KillFocus:
 		// The player turned back to the game, eg. by clicking the map, so the typed text is kept for next time. The focus
 		// is the game's to give then.
 		hasFocus = false;
@@ -712,6 +717,11 @@ bool ChatPanel::Click(uint32_t buttonID)
 	return false;
 }
 
+// What a key filter (cIGZWinMessageFilter) gets, as seen in game: each key message as it's sent to the window with the
+// focus (and again after, as 0x1B), with that window in dwData1, the key message's type in dwData2 and the key message
+// itself (a cGZMessage*) in dwData3
+static constexpr uint32_t kGZWinMessageFilterKey = 0x1A;
+
 // The game's key filter, which sees the keys before the window with the focus. Only Enter is taken, to open the chat
 // while the panel doesn't have the focus.
 bool ChatPanel::DoMessage(cIGZWin* pSender, cGZMessage& filtered)
@@ -736,13 +746,13 @@ bool ChatPanel::DoMessage(cIGZWin* pSender, cGZMessage& filtered)
 		return false;
 	}
 
-	if (msg.dwMessageType == kGZWinMessageKeyUp)
+	if (msg.dwMessageType == cIGZWin::tWinProcMessageTypes::KeyUp)
 	{
 		enterDown = false;
 		return false;
 	}
 
-	if (msg.dwMessageType != kGZWinMessageKeyDown)
+	if (msg.dwMessageType != cIGZWin::tWinProcMessageTypes::KeyDown)
 	{
 		return false;
 	}
@@ -1043,7 +1053,7 @@ void ChatPanel::FollowScrollbar()
 	}
 
 	cRZAutoRefCount<cIGZWinScrollbar> pScrollbar;
-	if (!pWin->GetChildAs(kScrollbarID, kGZIID_cIGZWinScrollbar, pScrollbar.AsPPVoid()))
+	if (!pWin->GetChildAs(kScrollbarID, GZIID_cIGZWinScrollbar, pScrollbar.AsPPVoid()))
 	{
 		return;
 	}
@@ -1066,7 +1076,7 @@ void ChatPanel::ShowScroll(bool open)
 	// range is the top rows that can be shown, and the value is the top row shown. While all the rows fit, the thumb is
 	// at the bottom, with the newest lines.
 	cRZAutoRefCount<cIGZWinScrollbar> pScrollbar;
-	if (pWin->GetChildAs(kScrollbarID, kGZIID_cIGZWinScrollbar, pScrollbar.AsPPVoid()))
+	if (pWin->GetChildAs(kScrollbarID, GZIID_cIGZWinScrollbar, pScrollbar.AsPPVoid()))
 	{
 		int32_t maxScroll = static_cast<int32_t>(GetMaxScroll());
 		int32_t value = maxScroll - static_cast<int32_t>(scrollRows);
@@ -1211,7 +1221,7 @@ bool ChatPanel::IsOnChild(uint32_t id, int32_t x, int32_t y) const
 bool ChatPanel::HandleKey(const cGZMessage& msg)
 {
 	// The key filter may not see Enter's release while the panel takes it
-	if (msg.dwMessageType == kGZWinMessageKeyUp && msg.dwData1 == VK_RETURN)
+	if (msg.dwMessageType == cIGZWin::tWinProcMessageTypes::KeyUp && msg.dwData1 == VK_RETURN)
 	{
 		enterDown = false;
 	}
@@ -1221,11 +1231,11 @@ bool ChatPanel::HandleKey(const cGZMessage& msg)
 		return false;
 	}
 
-	if (msg.dwMessageType == kGZWinMessageCharacter)
+	if (msg.dwMessageType == cIGZWin::tWinProcMessageTypes::Character)
 	{
 		TypeCharacter(msg.dwData1);
 	}
-	else if (msg.dwMessageType == kGZWinMessageKeyDown)
+	else if (msg.dwMessageType == cIGZWin::tWinProcMessageTypes::KeyDown)
 	{
 		switch (msg.dwData1)
 		{
@@ -1403,7 +1413,7 @@ void ChatPanel::TakeFocus()
 		pPreviousFocus = pFocus;
 	}
 
-	pWin->SetFlag(kGZWinFlagAcceptFocus, true);
+	pWin->SetFlag(cIGZWin::WinFlag_AcceptFocus, true);
 	if (!pWinMgr->GZSetFocus(pWin))
 	{
 		Log::Line("Unable to give the chat panel the game's focus, so it won't get the keys");
@@ -1424,7 +1434,7 @@ void ChatPanel::ReleaseFocus()
 	{
 		return;
 	}
-	pWin->SetFlag(kGZWinFlagAcceptFocus, false);
+	pWin->SetFlag(cIGZWin::WinFlag_AcceptFocus, false);
 
 	cIGZWinMgrPtr pWinMgr;
 	if (!held || !pWinMgr || pWinMgr->GZGetFocus() != pWin)
@@ -1472,10 +1482,9 @@ bool ChatPanel::GameWantsEnter() const
 	}
 	if (pCity)
 	{
-		intptr_t managers[] = { pCity->GetVehicleManager(), pCity->GetAircraftManager(), pCity->GetWatercraftManager() };
-		for (intptr_t manager : managers)
+		cISC4AutomataManager* managers[] = { pCity->GetVehicleManager(), pCity->GetAircraftManager(), pCity->GetWatercraftManager() };
+		for (cISC4AutomataManager* pManager : managers)
 		{
-			cISC4AutomataManager* pManager = reinterpret_cast<cISC4AutomataManager*>(manager);
 			if (pManager && pManager->IsDrivingMode())
 			{
 				return true;
@@ -1490,7 +1499,7 @@ bool ChatPanel::GameWantsEnter() const
 	}
 
 	cIGZUnknown* pTextEdit = nullptr;
-	if (pFocus->QueryInterface(kGZIID_cIGZWinTextEdit, reinterpret_cast<void**>(&pTextEdit)) && pTextEdit)
+	if (pFocus->QueryInterface(GZIID_cIGZWinTextEdit, reinterpret_cast<void**>(&pTextEdit)) && pTextEdit)
 	{
 		pTextEdit->Release();
 		return true;
@@ -1812,19 +1821,15 @@ void ChatPanel::FitChild(uint32_t id, int32_t dx, int32_t dy, int32_t dw, int32_
 	}
 }
 
-// Moves the panel, or one of its windows, to a place in its parent.
-// The pinned gzcom-dll declares GZWinMoveTo one vtable slot late (see GZWinInterfaces.h), so calling it runs the
-// game's next method, which moves the window by an offset. So it's given the distance to the new place.
+// Moves the panel, or one of its windows, to a place in its parent
 void ChatPanel::PlaceWindow(cIGZWin* pTarget, int32_t left, int32_t top)
 {
-	int32_t dx = left - pTarget->GetL();
-	int32_t dy = top - pTarget->GetT();
-	if (dx == 0 && dy == 0)
+	if (pTarget->GetL() == left && pTarget->GetT() == top)
 	{
 		return;
 	}
 
-	pTarget->GZWinMoveTo(dx, dy);
+	pTarget->GZWinMoveTo(left, top);
 
 	if (pTarget->GetL() != left || pTarget->GetT() != top)
 	{
@@ -2322,7 +2327,7 @@ void ChatPanel::SetText(uint32_t id, const std::string& text)
 	}
 
 	cRZAutoRefCount<cIGZWinText> pText;
-	if (pWin->GetChildAs(id, kGZIID_cIGZWinText, pText.AsPPVoid()))
+	if (pWin->GetChildAs(id, GZIID_cIGZWinText, pText.AsPPVoid()))
 	{
 		pText->SetCaption(cRZBaseString(text));
 	}

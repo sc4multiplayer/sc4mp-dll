@@ -331,7 +331,7 @@ private:
 			cISC4Region* pRegion = pApp->GetRegion();
 			if (pRegion && pRegion->GetName())
 			{
-				name = Text::ToUtf8(pRegion->GetName()->AsIGZString()->ToChar());
+				name = Text::ToUtf8(pRegion->GetName()->ToChar());
 			}
 		}
 

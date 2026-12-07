@@ -1,5 +1,5 @@
 #pragma once
-#include "GZWinInterfaces.h"
+#include "cIGZWinMessageFilter.h"
 #include "cIGZWinProc.h"
 #include "cIGZWinProcFilterW32.h"
 #include "cRZBaseSystemService.h"
