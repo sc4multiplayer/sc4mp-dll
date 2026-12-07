@@ -2096,6 +2096,20 @@ static std::string RedrawRegionCity(cIGZWin* pScreen, cISC4Region* pRegion, int3
 // view shows its new name and population (and what shows when the mouse is over it), then draws its picture again. Only while the game
 // shows that region's view, so never while a city is open or opening: the player's click on a city and this both run on the game thread.
 // Logs one line saying what it did.
+// Test branch: the nation (the list of regions) as newer gzcom-dll declares it. The pinned gzcom-dll says SetActiveRegion takes a
+// region, but the game takes the region's index. Only the methods up to SetActiveRegion are declared, in the game's order.
+class cISC4NationByIndex : public cIGZUnknown
+{
+public:
+	virtual bool Init(void) = 0;
+	virtual bool Shutdown(void) = 0;
+	virtual SC4String* GetRegionDirectory(void) = 0;
+	virtual int32_t GetRegionCount(void) const = 0;
+	virtual int32_t GetActiveRegionIndex(void) const = 0;
+	virtual cISC4Region* GetActiveRegion(void) const = 0;
+	virtual void SetActiveRegion(int32_t nIndex) = 0;
+};
+
 void GuardDialog::RefreshRegionCity(const SavedRegionCity& city)
 {
 	std::string where = "the region view's city at " + std::to_string(city.x) + ", " + std::to_string(city.z) + " in " + city.region;
@@ -2172,6 +2186,23 @@ void GuardDialog::RefreshRegionCity(const SavedRegionCity& city)
 		pRegionView->InvalidateSelf();
 	}
 	Log::Line("Reloaded " + where + ", and asked the region screen to draw itself again");
+
+	// Test branch: makes the region that's shown the active one again, to see whether the game then loads the region view again,
+	// which would show changes to cities that were already there (their names and pictures)
+	auto reloadRegion = [&]()
+	{
+		cISC4NationByIndex* pNation = reinterpret_cast<cISC4NationByIndex*>(pApp->GetNation());
+		if (!pNation)
+		{
+			Log::Line("No nation, so the region isn't loaded again");
+			return;
+		}
+		int32_t index = pNation->GetActiveRegionIndex();
+		Log::Line("Making region " + std::to_string(index) + " of " + std::to_string(pNation->GetRegionCount()) + " the active one again");
+		pNation->SetActiveRegion(index);
+		Log::Line("The active region is now " + std::to_string(pNation->GetActiveRegionIndex()));
+	};
+	CrashGuard::Call("making the region the active one again", reloadRegion);
 }
 
 // Removes the open city's end of connections its neighbours removed
