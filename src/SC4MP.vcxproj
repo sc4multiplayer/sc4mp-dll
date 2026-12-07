@@ -13,11 +13,15 @@
   <ItemGroup>
     <ClCompile Include="..\vendor\gzcom-dll\gzcom-dll\src\cRZBaseString.cpp" />
     <ClCompile Include="..\vendor\gzcom-dll\gzcom-dll\src\cRZBaseSystemService.cpp" />
+    <ClCompile Include="..\vendor\gzcom-dll\gzcom-dll\src\cRZBaseWinProc.cpp" />
     <ClCompile Include="..\vendor\gzcom-dll\gzcom-dll\src\cRZCOMDllDirector.cpp" />
     <ClCompile Include="..\vendor\gzcom-dll\gzcom-dll\src\cRZMessage2.cpp" />
     <ClCompile Include="..\vendor\gzcom-dll\gzcom-dll\src\cRZMessage2Standard.cpp" />
+    <ClCompile Include="..\vendor\gzcom-dll\gzcom-dll\src\SC4AutoGamePause.cpp" />
     <ClCompile Include="..\vendor\gzcom-dll\gzcom-dll\src\SC4UI.cpp" />
     <ClCompile Include="..\vendor\gzcom-dll\gzcom-dll\src\SCLuaUtil.cpp" />
+    <ClCompile Include="..\vendor\gzcom-dll\gzcom-dll\src\ScriptedDialogWinProcBase.cpp" />
+    <ClCompile Include="..\vendor\gzcom-dll\gzcom-dll\src\StringResourceManager.cpp" />
     <ClCompile Include="Bridge.cpp" />
     <ClCompile Include="ChatPanel.cpp" />
     <ClCompile Include="CrashGuard.cpp" />
@@ -35,10 +39,8 @@
     <ClInclude Include="ChatPanel.h" />
     <ClInclude Include="CrashGuard.h" />
     <ClInclude Include="GuardDialog.h" />
-    <ClInclude Include="GZWinInterfaces.h" />
     <ClInclude Include="Json.h" />
     <ClInclude Include="Log.h" />
-    <ClInclude Include="NeighborDeals.h" />
     <ClInclude Include="Text.h" />
     <ClInclude Include="version.h" />
   </ItemGroup>
