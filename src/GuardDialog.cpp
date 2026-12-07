@@ -2163,13 +2163,15 @@ void GuardDialog::RefreshRegionCity(const SavedRegionCity& city)
 		return;	// the guard or ReloadRegionalCity logged why
 	}
 
-	std::string picture;
-	auto redraw = [&]() { picture = RedrawRegionCity(pScreen, pRegion, city.x, city.z); };
-	if (!GuardedCall("drawing a city's picture again in the region view", redraw))
+	// Test branch: only the game's own functions, so no picture is rebuilt by hand. The region screen and every window in it are asked
+	// to draw themselves again, to see whether the game shows the reloaded city by itself.
+	pScreen->InvalidateSelf();
+	cIGZWin* pRegionView = pScreen->GetChildWindowFromID(0x6A0AF41D);	// the region screen's view, as the window list showed
+	if (pRegionView)
 	{
-		picture = "drawing its picture again went wrong, so the tile may look wrong until the region view opens again";
+		pRegionView->InvalidateSelf();
 	}
-	Log::Line("Reloaded " + where + ", and " + picture);
+	Log::Line("Reloaded " + where + ", and asked the region screen to draw itself again");
 }
 
 // Removes the open city's end of connections its neighbours removed
