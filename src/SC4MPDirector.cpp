@@ -17,12 +17,16 @@
 #include "cISC4App.h"
 #include "cISC4City.h"
 #include "cISC4Region.h"
+#include "cISC4RegionalCity.h"
 #include "cRZBaseString.h"
 #include "cRZMessage2COMDirector.h"
 #include "GZServPtrs.h"
 #include "SC4String.h"
 
+#include <cstdio>
+#include <set>
 #include <string>
+#include <vector>
 
 static constexpr uint32_t kSC4MessagePostCityInit = 0x26D31EC1;
 static constexpr uint32_t kSC4MessagePreCityShutdown = 0x26D31EC2;
@@ -49,6 +53,127 @@ static constexpr uint32_t kSC4MPDirectorID = 0x51ACC690;
 // Reports what happens in game to the SC4MP launcher (see Bridge), shows the chat in game (see ChatPanel),
 // and adds cheat codes for talking to the launcher: `say <message>` sends a chat message, and
 // `sc4mp <command>` runs a launcher command.
+// Test only (the `sc4mp windows` cheat code): writes the windows in the region screen to SC4MP.log, to find out whether the game
+// shows each city's name label as a window that a badge could be attached to
+//  -> windows are found with the game's own window functions (which child window is at a point), so nothing is read from the
+//     game's memory directly
+//  -> a window found at a point may be a grandchild rather than a child, so each line also names the window's parent
+static void LogWindowTree(cIGZWin* pWin, int depth, int32_t absoluteLeft, int32_t absoluteTop, std::set<cIGZWin*>& seen)
+{
+	std::string caption;
+	cIGZString* pCaption = pWin->GetCaption();
+	if (pCaption && pCaption->ToChar())
+	{
+		caption = Text::ToUtf8(pCaption->ToChar());
+	}
+
+	std::string visible = "hidden";
+	if (pWin->IsVisible())
+	{
+		visible = "visible";
+	}
+
+	uint32_t parentID = 0;
+	cIGZWin* pParent = pWin->GetParentWin();
+	if (pParent)
+	{
+		parentID = pParent->GetID();
+	}
+
+	char line[256]{};
+	std::snprintf(line, sizeof(line), "%*sWindow %08X (parent %08X) at %d, %d (absolute %d, %d), %d x %d, %d children, %s, caption \"",
+		depth * 2, "", pWin->GetID(), parentID, pWin->GetL(), pWin->GetT(), absoluteLeft, absoluteTop, pWin->GetW(), pWin->GetH(),
+		pWin->GetChildCount(), visible.c_str());
+	Log::Line(std::string(line) + caption + "\"");
+
+	if (depth >= 6 || pWin->GetChildCount() <= 0)
+	{
+		return;
+	}
+
+	// Which point the game expects (the window's own or the screen's) isn't known, so the screen's is tried when the window's finds nothing
+	std::vector<cIGZWin*> found;
+	for (int pass = 0; pass < 2 && found.empty(); pass++)
+	{
+		int32_t offsetX = 0;
+		int32_t offsetY = 0;
+		if (pass == 1)
+		{
+			offsetX = absoluteLeft;
+			offsetY = absoluteTop;
+		}
+		for (int32_t y = 0; y < pWin->GetH(); y += 4)
+		{
+			for (int32_t x = 0; x < pWin->GetW(); x += 4)
+			{
+				cIGZWin* pChild = pWin->GetChildWindowFromPoint(x + offsetX, y + offsetY);
+				if (!pChild || pChild == pWin || seen.count(pChild) > 0)
+				{
+					continue;
+				}
+				seen.insert(pChild);
+				found.push_back(pChild);
+			}
+		}
+		if (pass == 1 && !found.empty())
+		{
+			Log::Line(std::string(depth * 2 + 2, ' ') + "(found with points relative to the screen)");
+		}
+	}
+
+	for (cIGZWin* pChild : found)
+	{
+		LogWindowTree(pChild, depth + 1, absoluteLeft + pChild->GetL(), absoluteTop + pChild->GetT(), seen);
+	}
+}
+
+// Test only: writes the region's cities to SC4MP.log with their tiles and names, to compare with the windows' places
+//  -> asked tile by tile (GetCity), since GetAllCities fills a list made by the game's own, much older, C++ library
+static void LogRegionCities()
+{
+	cISC4AppPtr pApp;
+	cISC4Region* pRegion = nullptr;
+	if (pApp)
+	{
+		pRegion = pApp->GetRegion();
+	}
+	if (!pRegion)
+	{
+		Log::Line("Cities: no region");
+		return;
+	}
+
+	std::set<cISC4RegionalCity*> seen;
+	for (uint32_t z = 0; z < 64; z++)
+	{
+		for (uint32_t x = 0; x < 64; x++)
+		{
+			cISC4RegionalCity* pCity = pRegion->GetCity(x, z);
+			if (!pCity || seen.count(pCity) > 0)
+			{
+				continue;
+			}
+			seen.insert(pCity);
+
+			int32_t tileX = 0;
+			int32_t tileZ = 0;
+			int32_t sizeX = 0;
+			int32_t sizeZ = 0;
+			float worldX = 0;
+			float worldZ = 0;
+			pCity->GetPosition(tileX, tileZ);
+			pCity->GetCitySize(sizeX, sizeZ);
+			pCity->GetWorldPosition(worldX, worldZ);
+			cRZBaseString name;
+			pCity->GetCityName(name);
+
+			char line[160]{};
+			std::snprintf(line, sizeof(line), "City at %d, %d, size %d x %d, world %.0f, %.0f: \"", tileX, tileZ, sizeX, sizeZ, worldX, worldZ);
+			Log::Line(std::string(line) + Text::ToUtf8(name.ToChar()) + "\"");
+		}
+	}
+}
+
 class SC4MPDirector final : public cRZMessage2COMDirector
 {
 public:
@@ -402,7 +527,11 @@ private:
 		}
 		else
 		{
-			if (arguments.empty())
+			if (arguments == "windows")
+			{
+				LogRegionWindows();
+			}
+			else if (arguments.empty())
 			{
 				SendCommand("help");
 			}
@@ -411,6 +540,26 @@ private:
 				SendCommand(arguments);
 			}
 		}
+	}
+
+	// Test only (`sc4mp windows`): see LogWindowTree. In a guard, since the game's windows are walked through many calls.
+	void LogRegionWindows()
+	{
+		cIGZWin* pScreen = GetSC4AppChild(kGZWin_SC4WinRegionScreen);
+		if (!pScreen)
+		{
+			Log::Line("Windows: no region screen");
+			return;
+		}
+
+		auto logAll = [&]()
+		{
+			std::set<cIGZWin*> seen;
+			Log::Line("Windows in the region screen:");
+			LogWindowTree(pScreen, 0, pScreen->GetL(), pScreen->GetT(), seen);
+			LogRegionCities();
+		};
+		CrashGuard::Call("listing the region screen's windows", logAll);
 	}
 
 	void SendChat(const std::string& text)
