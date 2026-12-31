@@ -1449,6 +1449,32 @@ void ChatPanel::ReleaseFocus()
 	Log::Line("Unable to give the game's focus back from the chat panel");
 }
 
+// Asks the city's vehicle, aircraft and watercraft managers, since the player can drive any of them
+bool ChatPanel::IsDriving()
+{
+	cISC4AppPtr pApp;
+	cISC4City* pCity = nullptr;
+	if (pApp)
+	{
+		pCity = pApp->GetCity();
+	}
+	if (!pCity)
+	{
+		return false;
+	}
+
+	intptr_t managers[] = { pCity->GetVehicleManager(), pCity->GetAircraftManager(), pCity->GetWatercraftManager() };
+	for (intptr_t manager : managers)
+	{
+		cISC4AutomataManager* pManager = reinterpret_cast<cISC4AutomataManager*>(manager);
+		if (pManager && pManager->IsDrivingMode())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 // Whether Enter is meant for the game instead, eg. to finish typing a cheat code, close a message box or in U-Drive-It
 bool ChatPanel::GameWantsEnter() const
 {
@@ -1464,23 +1490,9 @@ bool ChatPanel::GameWantsEnter() const
 	}
 
 	// U-Drive-It binds Enter to "Alternate Special", in its key bindings (0x0C0EAAD0), while the player drives
-	cISC4AppPtr pApp;
-	cISC4City* pCity = nullptr;
-	if (pApp)
+	if (IsDriving())
 	{
-		pCity = pApp->GetCity();
-	}
-	if (pCity)
-	{
-		intptr_t managers[] = { pCity->GetVehicleManager(), pCity->GetAircraftManager(), pCity->GetWatercraftManager() };
-		for (intptr_t manager : managers)
-		{
-			cISC4AutomataManager* pManager = reinterpret_cast<cISC4AutomataManager*>(manager);
-			if (pManager && pManager->IsDrivingMode())
-			{
-				return true;
-			}
-		}
+		return true;
 	}
 
 	cIGZWin* pFocus = pWinMgr->GZGetFocus();

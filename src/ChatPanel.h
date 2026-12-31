@@ -53,6 +53,9 @@ public:
 	// Whether the player hid the city view's UI, which the panel and the claimed city warning hide with
 	static bool IsGameUIHidden();
 
+	// Whether the player is driving a vehicle, aircraft or watercraft in the open city with U-Drive-It
+	static bool IsDriving();
+
 	// Shows the launcher's save status (eg. "saved", with "Saved 13:01") and the server's name as the title. Safe to call from any thread.
 	void PostStatus(const std::string& state, const std::string& text);
 	void PostServerName(const std::string& name);

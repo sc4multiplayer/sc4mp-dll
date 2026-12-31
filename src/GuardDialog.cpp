@@ -451,7 +451,8 @@ static cISC4NeighborsSimulator* GetNeighborsSimulator(cISC4City* pCity)
 }
 
 // Saves the open city when it's due (see `PostAutosave`): after enough time with it open, paused or not (players build while it's paused), and only while nothing modal (eg. a
-// dialog of the game's) is open and there's no disaster, since the game can't save then.
+// dialog of the game's) is open and there's no disaster, since the game can't save then, and while the player isn't driving with
+// U-Drive-It, since saving ends the drive.
 //
 // An autosave goes through these steps, one or more frames apart. The fields say which step it's at:
 //   1. Waiting: until it's due (`autosavePlayed` reaches `autosaveInterval`, or `autosaveNow` is set).
@@ -492,10 +493,17 @@ void GuardDialog::Autosave()
 	// The notice first, then the save once it's been drawn, since the game doesn't draw while it saves
 	if (autosaveSaveAt)
 	{
-		// A disaster that started meanwhile puts it off until it's over
+		// A disaster or a drive that started meanwhile puts it off until it's over
 		if (IsDisasterOngoing(pCity))
 		{
 			Log::Line("Putting off the autosave until the disaster is over");
+			autosaveSaveAt = 0;
+			autosaveNow = true;
+			HideAutosaveNotice();
+		}
+		else if (ChatPanel::IsDriving())
+		{
+			Log::Line("Putting off the autosave until the drive is over");
 			autosaveSaveAt = 0;
 			autosaveNow = true;
 			HideAutosaveNotice();
@@ -522,7 +530,7 @@ void GuardDialog::Autosave()
 	}
 
 	bool due = autosaveNow || (autosaveInterval > 0 && autosavePlayed >= autosaveInterval);
-	if (!due || IsGameModal() || IsDisasterOngoing(pCity))
+	if (!due || IsGameModal() || IsDisasterOngoing(pCity) || ChatPanel::IsDriving())
 	{
 		return;
 	}
